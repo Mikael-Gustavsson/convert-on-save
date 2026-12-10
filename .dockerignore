@@ -1,0 +1,17 @@
+# Byggkontexten ska bara innehålla det som behövs för Cargo-bygget, testerna och
+# runtime-avbilden (config.toml, LICENSE).
+**/target
+.git
+.github
+.githooks
+.devcontainer
+.claude
+.env
+.env.*
+docs
+docker
+compose.yaml
+state
+dst
+*.md
+tests/fixtures/probe-inputs/*.py

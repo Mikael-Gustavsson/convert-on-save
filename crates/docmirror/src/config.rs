@@ -1,0 +1,779 @@
+//! Typad konfiguration för `docmirror`.
+//!
+//! Konfigurationen läses från en TOML-fil (`config.toml`, monterad på
+//! [`DEFAULT_CONFIG_PATH`] i containern). Saknade nycklar får standardvärden, okända
+//! nycklar ger fel så att stavfel upptäcks. Prioritetsordning, lägst först:
+//!
+//! 1. standardvärden ([`Config::default`]),
+//! 2. konfigurationsfilen,
+//! 3. miljövariabler och CLI-flaggor ([`Overrides`], se `cli`).
+//!
+//! Exempelfilen `config.toml` i projektroten ska alltid motsvara standardvärdena; det
+//! kontrolleras av ett enhetstest.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Standardsökväg till konfigurationsfilen i containern.
+pub const DEFAULT_CONFIG_PATH: &str = "/config/config.toml";
+
+/// Fel vid inläsning eller validering av konfigurationen.
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    /// Filen kunde inte läsas.
+    #[error("cannot read config file {path}: {source}")]
+    Read {
+        /// Sökvägen som lästes.
+        path: PathBuf,
+        /// Underliggande I/O-fel.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Filen är inte giltig TOML eller matchar inte schemat.
+    #[error("cannot parse config file {path}: {source}")]
+    Parse {
+        /// Sökvägen som lästes.
+        path: PathBuf,
+        /// Underliggande parsningsfel.
+        #[source]
+        source: Box<toml::de::Error>,
+    },
+    /// Ett värde ligger utanför tillåtet intervall.
+    #[error("invalid config value `{key}`: {reason}")]
+    Invalid {
+        /// Nyckel i punktnotation, t.ex. `svg.temperature`.
+        key: &'static str,
+        /// Förklaring.
+        reason: String,
+    },
+}
+
+/// Varifrån konfigurationen kom (för loggning).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// Inläst från angiven fil.
+    File(PathBuf),
+    /// Ingen fil angavs och standardfilen saknades; standardvärden används.
+    Defaults,
+}
+
+/// Docling-backend: Rust-porten eller Python-originalet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum DoclingBackend {
+    /// `docling-rs-serve` (standard).
+    #[default]
+    Rs,
+    /// Python-`docling-serve` (profilen `docling-py`).
+    Py,
+}
+
+/// Granite Docling V2-modell i `granite-vlm`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+pub enum VlmModel {
+    /// `ibm-granite/granite-docling-v2-500m` (standard).
+    #[default]
+    #[serde(rename = "500m")]
+    #[value(name = "500m")]
+    M500,
+    /// `ibm-granite/granite-docling-v2-2b`.
+    #[serde(rename = "2b")]
+    #[value(name = "2b")]
+    B2,
+}
+
+impl VlmModel {
+    /// Hugging Face-repo-id (också `--served-model-name` i `granite-vlm`).
+    pub fn repo_id(self) -> &'static str {
+        match self {
+            Self::M500 => "ibm-granite/granite-docling-v2-500m",
+            Self::B2 => "ibm-granite/granite-docling-v2-2b",
+        }
+    }
+
+    /// Låst Hugging Face-revision (se `docs/steg0-modeller.md`).
+    pub fn revision(self) -> &'static str {
+        match self {
+            Self::M500 => "5c755096c2bda47ca448794fb842f758dd959a58",
+            Self::B2 => "1188de9c73d1944d15bbd03ea8691fffe9d1ac09",
+        }
+    }
+
+    /// Om modellen har täthetsrouterns fina väg (bara 500M).
+    pub fn has_fine_route(self) -> bool {
+        matches!(self, Self::M500)
+    }
+}
+
+/// Hela konfigurationen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Bas för `source_url`, t.ex. `file://filserver.example/projekt/`, en UNC-sökväg
+    /// eller en `https://`-adress. Saknas den används `source_path` och en varning loggas.
+    pub source_url_base: Option<String>,
+    /// Jämför målsökvägar skiftlägesokänsligt vid kollisionskontroll.
+    pub case_insensitive_target: bool,
+    /// Ta med dolda filer och kataloger.
+    pub include_hidden: bool,
+    /// Följ symlänkar (standard: nej).
+    pub follow_symlinks: bool,
+    /// Glob-mönster (relativa `SRC`) som undantas helt: ingen `.md`, ingen indexpost.
+    pub exclude: Vec<String>,
+    /// Markörfil som undantar katalogen den ligger i och allt under den.
+    pub ignore_marker: String,
+    /// Temporära filer som alltid hoppas över (glob mot filnamnet).
+    pub temp_file_patterns: Vec<String>,
+    /// Parallellism för crawl och I/O.
+    pub workers: usize,
+    /// `_index.jsonl` skrivs om atomiskt efter så här många filer.
+    pub checkpoint_interval: usize,
+    /// Katalog för journal, loggar, rapporter och cache (aldrig inuti `DST`).
+    pub state_dir: PathBuf,
+    /// Textnormalisering.
+    pub normalize: NormalizeConfig,
+    /// Bildflöde.
+    pub images: ImagesConfig,
+    /// Gemensamma HTTP-inställningar.
+    pub http: HttpConfig,
+    /// Docling-tjänsten.
+    pub docling: DoclingConfig,
+    /// VLM-vägen (Granite Docling V2 i `granite-vlm`).
+    pub vlm: VlmConfig,
+    /// SVG-vektorisering (`svg-worker`).
+    pub svg: SvgConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            source_url_base: None,
+            case_insensitive_target: true,
+            include_hidden: false,
+            follow_symlinks: false,
+            exclude: Vec::new(),
+            ignore_marker: ".docmirror-ignore".to_owned(),
+            temp_file_patterns: vec!["~$*".to_owned(), ".~lock.*#".to_owned(), "*.tmp".to_owned()],
+            workers: 4,
+            checkpoint_interval: 50,
+            state_dir: PathBuf::from("/state"),
+            normalize: NormalizeConfig::default(),
+            images: ImagesConfig::default(),
+            http: HttpConfig::default(),
+            docling: DoclingConfig::default(),
+            vlm: VlmConfig::default(),
+            svg: SvgConfig::default(),
+        }
+    }
+}
+
+/// Regler för textnormalisering; varje regel kan stängas av.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NormalizeConfig {
+    /// Unicode NFC i innehållet.
+    pub nfc: bool,
+    /// Expandera typografiska ligaturer (`ﬁ` → `fi`).
+    pub expand_ligatures: bool,
+    /// Ta bort mjuka bindestreck (U+00AD).
+    pub remove_soft_hyphens: bool,
+    /// Ta bort nollbreddstecken.
+    pub remove_zero_width: bool,
+    /// Ett stycke per rad.
+    pub join_paragraph_lines: bool,
+    /// Slå ihop säker avstavning över radbrytning (`doku-` + `ment`).
+    pub dehyphenate: bool,
+    /// Slå ihop radbrytningar i tabellceller.
+    pub join_table_cell_lines: bool,
+}
+
+impl Default for NormalizeConfig {
+    fn default() -> Self {
+        Self {
+            nfc: true,
+            expand_ligatures: true,
+            remove_soft_hyphens: true,
+            remove_zero_width: true,
+            join_paragraph_lines: true,
+            dehyphenate: true,
+            join_table_cell_lines: true,
+        }
+    }
+}
+
+/// Bildflödet: tröskel och klassificering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ImagesConfig {
+    /// Bilder vars kortaste sida är mindre än detta (px) hoppas över.
+    pub min_side_px: u32,
+    /// Klassificering diagram/foto.
+    pub classification: ClassificationConfig,
+}
+
+impl Default for ImagesConfig {
+    fn default() -> Self {
+        Self {
+            min_side_px: 32,
+            classification: ClassificationConfig::default(),
+        }
+    }
+}
+
+/// Tröskelvärden för klassificering av bilder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClassificationConfig {
+    /// Använd Doclings bildklassificerare när backenden ger en klass.
+    pub use_docling_classifier: bool,
+    /// Docling-klasser som räknas som foto; alla andra räknas som diagram.
+    pub photo_classes: Vec<String>,
+    /// Lägsta konfidens för att Doclings klass ska användas; annars heuristik.
+    pub min_confidence: f64,
+    /// Heuristik: högst så här många unika färger för att räknas som diagram.
+    pub diagram_max_unique_colors: u32,
+    /// Heuristik: minsta andel kantpixlar för att räknas som diagram.
+    pub diagram_min_edge_ratio: f64,
+}
+
+impl Default for ClassificationConfig {
+    fn default() -> Self {
+        Self {
+            use_docling_classifier: true,
+            photo_classes: vec!["photograph".to_owned()],
+            min_confidence: 0.3,
+            diagram_max_unique_colors: 1024,
+            diagram_min_edge_ratio: 0.05,
+        }
+    }
+}
+
+/// Gemensamma inställningar för alla HTTP-anrop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HttpConfig {
+    /// Tidsgräns för att etablera anslutning (s).
+    pub connect_timeout_secs: u64,
+    /// Antal omförsök efter första försöket.
+    pub max_retries: u32,
+    /// Första väntetid vid backoff (ms); fördubblas per försök.
+    pub backoff_initial_ms: u64,
+    /// Längsta väntetid vid backoff (ms).
+    pub backoff_max_ms: u64,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            connect_timeout_secs: 10,
+            max_retries: 3,
+            backoff_initial_ms: 500,
+            backoff_max_ms: 30_000,
+        }
+    }
+}
+
+/// Docling-tjänsten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DoclingConfig {
+    /// `rs` (docling-rs-serve) eller `py` (docling-serve).
+    pub backend: DoclingBackend,
+    /// Bas-URL.
+    pub url: String,
+    /// Tidsgräns per anrop (s).
+    pub timeout_secs: u64,
+    /// `document_timeout` som skickas till Docling (s); ger delresultat.
+    pub document_timeout_secs: u64,
+    /// Högst så här många samtidiga anrop.
+    pub max_concurrency: usize,
+    /// OCR-motor. Inbyggda PP-OCR klarar bara `en`/`ch`, därför `tesseract`.
+    pub ocr_engine: String,
+    /// OCR-språk (Tesseract-kod).
+    pub ocr_lang: String,
+    /// Begär Doclings bildklassificering.
+    pub picture_classification: bool,
+    /// Begär OCR av text i bilder.
+    pub picture_ocr: bool,
+}
+
+impl Default for DoclingConfig {
+    fn default() -> Self {
+        Self {
+            backend: DoclingBackend::Rs,
+            url: "http://docling:5001".to_owned(),
+            timeout_secs: 900,
+            document_timeout_secs: 600,
+            max_concurrency: 2,
+            ocr_engine: "tesseract".to_owned(),
+            ocr_lang: "swe".to_owned(),
+            picture_classification: true,
+            picture_ocr: true,
+        }
+    }
+}
+
+/// VLM-vägen med Granite Docling V2.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VlmConfig {
+    /// Slå på VLM-vägen (`--no-vlm` stänger av).
+    pub enabled: bool,
+    /// `500m` eller `2b`.
+    pub model: VlmModel,
+    /// Skicka `fine_route=true` för alla sidor (bara 500M). Täthetsroutern kan inte
+    /// köras på klientsidan; värdet sätts i praktiken via `DOCLING_RS_VLM_EXTRA_BODY`
+    /// i `compose.yaml` och ska stämma med den.
+    pub fine_route: bool,
+    /// Temperatur (Docling skickar 0 för Granite Docling V2).
+    pub temperature: f64,
+    /// Största antal genererade token per sida.
+    pub max_tokens: u32,
+    /// Bas-URL till `granite-vlm` (för hälsokontroll; Docling anropar den direkt).
+    pub url: String,
+    /// Tidsgräns per anrop (s).
+    pub timeout_secs: u64,
+    /// Högst så här många samtidiga anrop.
+    pub max_concurrency: usize,
+}
+
+impl Default for VlmConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            model: VlmModel::M500,
+            fine_route: true,
+            temperature: 0.0,
+            max_tokens: 8192,
+            url: "http://granite-vlm:8000/v1".to_owned(),
+            timeout_secs: 600,
+            max_concurrency: 4,
+        }
+    }
+}
+
+/// Vektorisering med Unlimited-SVG i `svg-worker`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SvgConfig {
+    /// Slå på vektorisering (`--no-svg` stänger av).
+    pub enabled: bool,
+    /// Bas-URL till det OpenAI-kompatibla API:t.
+    pub url: String,
+    /// `--served-model-name` i `svg-worker`.
+    pub model: String,
+    /// Låst Hugging Face-revision (ingår i `svg_params`).
+    pub model_revision: String,
+    /// Temperatur för första försöket.
+    pub temperature: f64,
+    /// Temperatur för det enda omförsöket (0 skulle ge samma svar igen).
+    pub retry_temperature: f64,
+    /// `max_tokens` per anrop.
+    pub max_tokens: u32,
+    /// Största tillåtna SVG i byte; större räknas som misslyckad.
+    pub max_svg_bytes: u64,
+    /// Tidsgräns per anrop (s).
+    pub timeout_secs: u64,
+    /// Högst så här många samtidiga anrop (vLLM körs med `--max-num-seqs 1`).
+    pub max_concurrency: usize,
+}
+
+impl Default for SvgConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            url: "http://svg-worker:8000/v1".to_owned(),
+            model: "Unlimited-SVG".to_owned(),
+            model_revision: "b639846504cd82058351bd2db65da17c4a848b6c".to_owned(),
+            temperature: 0.0,
+            retry_temperature: 0.3,
+            max_tokens: 30_000,
+            max_svg_bytes: 1_048_576,
+            timeout_secs: 1800,
+            max_concurrency: 1,
+        }
+    }
+}
+
+/// Överstyrningar från CLI och miljövariabler. `None`/`false` betyder "ändra inte".
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overrides {
+    /// `--source-url-base` / `DOCMIRROR_SOURCE_URL_BASE`.
+    pub source_url_base: Option<String>,
+    /// `--include-hidden`.
+    pub include_hidden: bool,
+    /// `--workers N`.
+    pub workers: Option<usize>,
+    /// `--model 500m|2b`.
+    pub model: Option<VlmModel>,
+    /// `--no-svg` / `DOCMIRROR_NO_SVG`.
+    pub no_svg: bool,
+    /// `--no-vlm` / `DOCMIRROR_NO_VLM`.
+    pub no_vlm: bool,
+    /// `--docling-backend rs|py` / `DOCMIRROR_DOCLING_BACKEND`.
+    pub docling_backend: Option<DoclingBackend>,
+}
+
+impl Config {
+    /// Parsar TOML-text. `origin` används bara i felmeddelanden.
+    pub fn from_toml_str(text: &str, origin: &Path) -> Result<Self, ConfigError> {
+        toml::from_str(text).map_err(|source| ConfigError::Parse {
+            path: origin.to_path_buf(),
+            source: Box::new(source),
+        })
+    }
+
+    /// Läser en konfigurationsfil.
+    pub fn from_file(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        Self::from_toml_str(&text, path)
+    }
+
+    /// Läser konfigurationen. Med en uttrycklig sökväg måste filen finnas. Utan sökväg
+    /// läses [`DEFAULT_CONFIG_PATH`] om den finns, annars används standardvärden.
+    pub fn load(explicit: Option<&Path>) -> Result<(Self, ConfigSource), ConfigError> {
+        match explicit {
+            Some(path) => Ok((
+                Self::from_file(path)?,
+                ConfigSource::File(path.to_path_buf()),
+            )),
+            None => {
+                let default = Path::new(DEFAULT_CONFIG_PATH);
+                if default.is_file() {
+                    Ok((
+                        Self::from_file(default)?,
+                        ConfigSource::File(default.to_path_buf()),
+                    ))
+                } else {
+                    Ok((Self::default(), ConfigSource::Defaults))
+                }
+            }
+        }
+    }
+
+    /// Lägger på överstyrningar från CLI/miljö.
+    pub fn apply_overrides(&mut self, overrides: &Overrides) {
+        if let Some(base) = overrides
+            .source_url_base
+            .as_deref()
+            .filter(|b| !b.is_empty())
+        {
+            self.source_url_base = Some(base.to_owned());
+        }
+        if overrides.include_hidden {
+            self.include_hidden = true;
+        }
+        if let Some(workers) = overrides.workers {
+            self.workers = workers;
+        }
+        if let Some(model) = overrides.model {
+            self.vlm.model = model;
+        }
+        if overrides.no_svg {
+            self.svg.enabled = false;
+        }
+        if overrides.no_vlm {
+            self.vlm.enabled = false;
+        }
+        if let Some(backend) = overrides.docling_backend {
+            self.docling.backend = backend;
+        }
+    }
+
+    /// Kontrollerar att värdena är rimliga.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        fn invalid(key: &'static str, reason: impl Into<String>) -> ConfigError {
+            ConfigError::Invalid {
+                key,
+                reason: reason.into(),
+            }
+        }
+        fn http_url(key: &'static str, url: &str) -> Result<(), ConfigError> {
+            if url.starts_with("http://") || url.starts_with("https://") {
+                Ok(())
+            } else {
+                Err(invalid(key, format!("must be an http(s) URL, got `{url}`")))
+            }
+        }
+        fn positive(key: &'static str, value: u64) -> Result<(), ConfigError> {
+            if value == 0 {
+                Err(invalid(key, "must be greater than 0"))
+            } else {
+                Ok(())
+            }
+        }
+        fn temperature(key: &'static str, value: f64) -> Result<(), ConfigError> {
+            if (0.0..=2.0).contains(&value) {
+                Ok(())
+            } else {
+                Err(invalid(
+                    key,
+                    format!("must be within 0.0..=2.0, got {value}"),
+                ))
+            }
+        }
+        fn ratio(key: &'static str, value: f64) -> Result<(), ConfigError> {
+            if (0.0..=1.0).contains(&value) {
+                Ok(())
+            } else {
+                Err(invalid(
+                    key,
+                    format!("must be within 0.0..=1.0, got {value}"),
+                ))
+            }
+        }
+
+        if let Some(base) = &self.source_url_base {
+            let ok = ["file://", "http://", "https://", "\\\\"]
+                .iter()
+                .any(|prefix| base.starts_with(prefix));
+            if !ok {
+                return Err(invalid(
+                    "source_url_base",
+                    format!("must start with file://, http(s):// or \\\\ (UNC), got `{base}`"),
+                ));
+            }
+        }
+        if self.ignore_marker.is_empty() || self.ignore_marker.contains('/') {
+            return Err(invalid(
+                "ignore_marker",
+                "must be a plain, non-empty file name",
+            ));
+        }
+        positive("workers", self.workers as u64)?;
+        positive("checkpoint_interval", self.checkpoint_interval as u64)?;
+
+        ratio(
+            "images.classification.min_confidence",
+            self.images.classification.min_confidence,
+        )?;
+        ratio(
+            "images.classification.diagram_min_edge_ratio",
+            self.images.classification.diagram_min_edge_ratio,
+        )?;
+
+        positive("http.connect_timeout_secs", self.http.connect_timeout_secs)?;
+        if self.http.backoff_initial_ms > self.http.backoff_max_ms {
+            return Err(invalid(
+                "http.backoff_initial_ms",
+                "must not exceed http.backoff_max_ms",
+            ));
+        }
+
+        http_url("docling.url", &self.docling.url)?;
+        positive("docling.timeout_secs", self.docling.timeout_secs)?;
+        positive(
+            "docling.document_timeout_secs",
+            self.docling.document_timeout_secs,
+        )?;
+        positive(
+            "docling.max_concurrency",
+            self.docling.max_concurrency as u64,
+        )?;
+        if self.docling.ocr_engine.is_empty() {
+            return Err(invalid("docling.ocr_engine", "must not be empty"));
+        }
+        if self.docling.ocr_lang.is_empty() {
+            return Err(invalid("docling.ocr_lang", "must not be empty"));
+        }
+
+        http_url("vlm.url", &self.vlm.url)?;
+        temperature("vlm.temperature", self.vlm.temperature)?;
+        positive("vlm.max_tokens", u64::from(self.vlm.max_tokens))?;
+        positive("vlm.timeout_secs", self.vlm.timeout_secs)?;
+        positive("vlm.max_concurrency", self.vlm.max_concurrency as u64)?;
+
+        http_url("svg.url", &self.svg.url)?;
+        if self.svg.model.is_empty() {
+            return Err(invalid("svg.model", "must not be empty"));
+        }
+        temperature("svg.temperature", self.svg.temperature)?;
+        temperature("svg.retry_temperature", self.svg.retry_temperature)?;
+        positive("svg.max_tokens", u64::from(self.svg.max_tokens))?;
+        positive("svg.max_svg_bytes", self.svg.max_svg_bytes)?;
+        positive("svg.timeout_secs", self.svg.timeout_secs)?;
+        positive("svg.max_concurrency", self.svg.max_concurrency as u64)?;
+        Ok(())
+    }
+
+    /// Om fin väg faktiskt ska användas (bara 500M har den).
+    pub fn effective_fine_route(&self) -> bool {
+        self.vlm.fine_route && self.vlm.model.has_fine_route()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Exempelfilen i projektroten ska motsvara standardvärdena exakt.
+    const EXAMPLE: &str = include_str!("../../../config.toml");
+
+    fn parse(text: &str) -> Result<Config, ConfigError> {
+        Config::from_toml_str(text, Path::new("test.toml"))
+    }
+
+    #[test]
+    fn defaults_match_spec() {
+        let c = Config::default();
+        assert_eq!(c.source_url_base, None);
+        assert!(c.case_insensitive_target);
+        assert!(!c.include_hidden);
+        assert!(!c.follow_symlinks);
+        assert_eq!(c.temp_file_patterns, ["~$*", ".~lock.*#", "*.tmp"]);
+        assert_eq!(c.ignore_marker, ".docmirror-ignore");
+        assert_eq!(c.checkpoint_interval, 50);
+        assert_eq!(c.state_dir, PathBuf::from("/state"));
+        assert_eq!(c.images.min_side_px, 32);
+        assert_eq!(c.docling.backend, DoclingBackend::Rs);
+        assert_eq!(c.docling.ocr_engine, "tesseract");
+        assert_eq!(c.docling.ocr_lang, "swe");
+        assert_eq!(c.vlm.model, VlmModel::M500);
+        assert!(c.vlm.fine_route);
+        assert!(c.effective_fine_route());
+        assert_eq!(c.svg.temperature, 0.0);
+        assert_eq!(c.svg.max_tokens, 30_000);
+        c.validate().unwrap();
+    }
+
+    #[test]
+    fn empty_file_gives_defaults() {
+        assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn example_config_matches_defaults() {
+        assert_eq!(parse(EXAMPLE).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn partial_file_keeps_other_defaults() {
+        let c = parse(
+            r#"
+            source_url_base = "file://filserver.example/projekt/"
+            [docling]
+            backend = "py"
+            [vlm]
+            model = "2b"
+            [svg]
+            temperature = 0.3
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            c.source_url_base.as_deref(),
+            Some("file://filserver.example/projekt/")
+        );
+        assert_eq!(c.docling.backend, DoclingBackend::Py);
+        assert_eq!(c.docling.ocr_lang, "swe");
+        assert_eq!(c.vlm.model, VlmModel::B2);
+        assert!(!c.effective_fine_route(), "2B has no fine route");
+        assert_eq!(c.svg.temperature, 0.3);
+        assert_eq!(c.svg.max_tokens, 30_000);
+        c.validate().unwrap();
+    }
+
+    #[test]
+    fn unknown_key_is_rejected() {
+        let err = parse("[svg]\ntemprature = 0.1\n").unwrap_err();
+        assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
+    }
+
+    #[test]
+    fn invalid_enum_is_rejected() {
+        assert!(parse("[vlm]\nmodel = \"7b\"\n").is_err());
+        assert!(parse("[docling]\nbackend = \"java\"\n").is_err());
+    }
+
+    #[test]
+    fn overrides_take_precedence() {
+        let mut c = parse("workers = 2\n[vlm]\nmodel = \"2b\"\n").unwrap();
+        c.apply_overrides(&Overrides {
+            source_url_base: Some("https://gitea.example/p/".to_owned()),
+            include_hidden: true,
+            workers: Some(8),
+            model: Some(VlmModel::M500),
+            no_svg: true,
+            no_vlm: true,
+            docling_backend: Some(DoclingBackend::Py),
+        });
+        assert_eq!(
+            c.source_url_base.as_deref(),
+            Some("https://gitea.example/p/")
+        );
+        assert!(c.include_hidden);
+        assert_eq!(c.workers, 8);
+        assert_eq!(c.vlm.model, VlmModel::M500);
+        assert!(!c.svg.enabled);
+        assert!(!c.vlm.enabled);
+        assert_eq!(c.docling.backend, DoclingBackend::Py);
+    }
+
+    #[test]
+    fn empty_overrides_change_nothing() {
+        let mut c = parse("workers = 2\n").unwrap();
+        let before = c.clone();
+        c.apply_overrides(&Overrides {
+            source_url_base: Some(String::new()),
+            ..Overrides::default()
+        });
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn validation_rejects_bad_values() {
+        let cases = [
+            "workers = 0",
+            "checkpoint_interval = 0",
+            "source_url_base = \"ftp://x/\"",
+            "[svg]\ntemperature = 3.0",
+            "[svg]\nmax_svg_bytes = 0",
+            "[docling]\nurl = \"docling:5001\"",
+            "[docling]\nocr_lang = \"\"",
+            "[images.classification]\nmin_confidence = 1.5",
+        ];
+        for case in cases {
+            let c = parse(case).unwrap();
+            assert!(c.validate().is_err(), "should be invalid: {case}");
+        }
+    }
+
+    #[test]
+    fn unc_source_url_base_is_valid() {
+        let c = parse(r#"source_url_base = '\\filserver\projekt\'"#).unwrap();
+        c.validate().unwrap();
+    }
+
+    #[test]
+    fn missing_explicit_file_is_an_error() {
+        let err = Config::load(Some(Path::new("/nonexistent/docmirror.toml"))).unwrap_err();
+        assert!(matches!(err, ConfigError::Read { .. }));
+    }
+
+    #[test]
+    fn load_reads_explicit_file() {
+        let path = std::env::temp_dir().join(format!("docmirror-cfg-{}.toml", std::process::id()));
+        std::fs::write(&path, "workers = 3\n").unwrap();
+        let (c, source) = Config::load(Some(&path)).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(c.workers, 3);
+        assert_eq!(source, ConfigSource::File(path));
+    }
+
+    #[test]
+    fn model_metadata() {
+        assert_eq!(
+            VlmModel::M500.repo_id(),
+            "ibm-granite/granite-docling-v2-500m"
+        );
+        assert_eq!(VlmModel::B2.repo_id(), "ibm-granite/granite-docling-v2-2b");
+        assert!(VlmModel::M500.repo_id().contains("granite-docling-v2"));
+        assert_eq!(VlmModel::M500.revision().len(), 40);
+        assert_eq!(VlmModel::B2.revision().len(), 40);
+    }
+}

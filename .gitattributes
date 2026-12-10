@@ -1,0 +1,39 @@
+# Standard: git avgör text/binärt, men text lagras alltid med LF.
+* text=auto eol=lf
+
+# Filer som körs eller tolkas i Linux-containrar måste ha LF.
+*.sh            text eol=lf
+*.rs            text eol=lf
+*.toml          text eol=lf
+*.lock          text eol=lf
+*.yaml          text eol=lf
+*.yml           text eol=lf
+*.md            text eol=lf
+*.json          text eol=lf
+*.jsonl         text eol=lf
+Dockerfile      text eol=lf
+*.Dockerfile    text eol=lf
+.dockerignore   text eol=lf
+.githooks/*     text eol=lf
+.env.example    text eol=lf
+
+# Testkorpus och fixtures: binära format jämförs byte för byte.
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.tif   binary
+*.tiff  binary
+*.gif   binary
+*.bmp   binary
+*.webp  binary
+*.docx  binary
+*.pptx  binary
+*.xlsx  binary
+*.zip   binary
+*.bin   binary
+# Textfixtures (golden-filer) får aldrig radslutskonverteras.
+tests/fixtures/**/*.md    -text
+tests/fixtures/**/*.json  -text
+tests/fixtures/**/*.jsonl -text
+tests/fixtures/**/*.yaml  -text

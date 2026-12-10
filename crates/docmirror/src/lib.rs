@@ -1,0 +1,17 @@
+//! `docmirror` speglar ett skrivskyddat källträd till ett målträd med en Markdown-fil per
+//! källfil, central `_assets/`-katalog och `_index.jsonl`.
+//!
+//! Biblioteket innehåller all logik; binären (`main.rs`) är bara ett tunt skal kring
+//! [`cli::run`]. Se `AGENTS.md` för arkitektur och utdatakontrakt.
+
+pub mod cli;
+pub mod clients;
+pub mod config;
+pub mod crawler;
+pub mod evaluate;
+pub mod images;
+pub mod index;
+pub mod paths;
+pub mod router;
+pub mod svg_validate;
+pub mod writer;

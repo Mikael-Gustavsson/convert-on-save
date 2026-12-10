@@ -1,0 +1,19 @@
+# Cargo
+/target/
+**/target/
+
+# Lokala hemligheter och värdspecifika sökvägar
+.env
+
+# Körresultat och tillstånd (ska aldrig checkas in)
+/dst/
+/state/
+/.unset-src-path/
+/.unset-dst-path/
+
+# Editor/OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

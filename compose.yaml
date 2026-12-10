@@ -1,0 +1,320 @@
+# docmirror: compose-fil för alla tjänster och profiler.
+#
+# Profiler:
+#   gpu           docmirror + docling + granite-vlm + svg-worker (full körning)
+#   cpu           docmirror-cpu + docling (CPU); ingen VLM, ingen SVG (implicit)
+#   docling-py    docmirror-py + docling-py (Python-docling-serve i stället för Rust-porten)
+#   fetch-models  engångsjobb som laddar ner modellvikter till volymen `models`
+#   dev           fmt, lint, test (verktygskedjan i container, källkoden bind-monterad)
+#
+# Exempel (se AGENTS.md):
+#   docker compose --profile gpu run --rm docmirror convert /src /dst
+#   docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
+#   docker compose --profile dev run --rm test
+#
+# Värdspecifika sökvägar sätts i .env (kopiera .env.example).
+# Kombinera inte profilerna gpu/cpu med docling-py: båda Docling-tjänsterna använder
+# nätverksnamnet `docling`.
+
+name: docmirror
+
+x-docmirror: &docmirror
+  build:
+    context: .
+    dockerfile: docker/docmirror.Dockerfile
+    target: runtime
+  image: docmirror:local
+  # Avbilden kör som 65532:65532. DST_PATH måste vara skrivbar för den användaren
+  # (på Linux: chown 65532:65532 eller sätt `user:`).
+  # SRC_PATH/DST_PATH saknar avsiktligt fungerande standardvärde: utan .env pekar de på
+  # en katalog som inte finns och `run` avbryts ("bind source path does not exist").
+  # (`${VAR:?}` går inte, eftersom compose då fallerar även för profilen dev.)
+  read_only: true
+  volumes:
+    - type: bind
+      source: ${SRC_PATH:-./.unset-src-path}
+      target: /src
+      read_only: true
+    - type: bind
+      source: ${DST_PATH:-./.unset-dst-path}
+      target: /dst
+    - type: volume
+      source: state
+      target: /state
+    - type: bind
+      source: ./config.toml
+      target: /config/config.toml
+      read_only: true
+  networks: [backend]
+  healthcheck:
+    test: ["CMD", "/docmirror", "healthcheck"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+
+x-docmirror-env: &docmirror-env
+  DOCMIRROR_SOURCE_URL_BASE: ${SOURCE_URL_BASE:-}
+  DOCMIRROR_LOG_FORMAT: json
+
+x-docling-rs: &docling-rs
+  image: ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d005249abb312f6b3a2f1d17d01cddec44323ddb8511d9f26152e140cce4c
+  # Icke-root, skrivskyddat rotfilsystem och tmpfs /tmp (verifierat i Steg 0).
+  user: "10001:10001"
+  read_only: true
+  tmpfs: [/tmp]
+  command: ["docling-serve", "--addr", "0.0.0.0:5001", "--warmup", "--no-ui"]
+  expose: ["5001"]
+  networks: [backend]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:5001/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 60s
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  # -------------------------------------------------------------------------
+  # docmirror: en tjänst per körprofil, samma avbild (FROM scratch).
+  docmirror:
+    <<: *docmirror
+    profiles: [gpu]
+    environment:
+      <<: *docmirror-env
+    depends_on:
+      docling:
+        condition: service_healthy
+      granite-vlm:
+        condition: service_healthy
+      svg-worker:
+        condition: service_healthy
+
+  docmirror-cpu:
+    <<: *docmirror
+    profiles: [cpu]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_NO_VLM: "true"
+      DOCMIRROR_NO_SVG: "true"
+    depends_on:
+      docling:
+        condition: service_healthy
+
+  docmirror-py:
+    <<: *docmirror
+    profiles: [docling-py]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_DOCLING_BACKEND: py
+      DOCMIRROR_NO_VLM: "true"
+      DOCMIRROR_NO_SVG: "true"
+    depends_on:
+      docling-py:
+        condition: service_healthy
+
+  # -------------------------------------------------------------------------
+  # Docling (Rust-porten). Porten exponeras bara på backend-nätverket.
+  docling:
+    <<: *docling-rs
+    profiles: [gpu, cpu]
+    environment:
+      # VLM-endpointen låses på serversidan; docmirror skickar bara pipeline=vlm.
+      DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
+      DOCLING_RS_VLM_MODEL: ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
+      DOCLING_RS_VLM_TIMEOUT: "600"
+      # Täthetsroutern kan inte köras på klientsidan: fin väg för alla sidor (500M).
+      # Tom sträng (GRANITE_EXTRA_BODY="") för 2B, som saknar fin väg.
+      DOCLING_RS_VLM_EXTRA_BODY: ${GRANITE_EXTRA_BODY-{"mm_processor_kwargs":{"fine_route":true}}}
+      # Inbyggda PP-OCR klarar bara en/ch; Tesseract med svenska som standard.
+      DOCLING_RS_OCR_ENGINE: tesseract
+      DOCLING_RS_OCR_LANG: swe
+
+  # Docling (Python), profilen docling-py. Nås under samma namn: `docling`.
+  docling-py:
+    image: quay.io/docling-project/docling-serve-cpu:v1.41.0@sha256:01150ae379e663bfd8667a499d056f0ec6464fc2952c5ca01f7af58216239453
+    profiles: [docling-py]
+    environment:
+      DOCLING_SERVE_ENABLE_UI: "false"
+    expose: ["5001"]
+    networks:
+      backend:
+        aliases: [docling]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  # -------------------------------------------------------------------------
+  # Granite Docling V2 i vLLM v0.35.0 (första versionen med stödet).
+  # --served-model-name måste innehålla "granite-docling-v2" så att docling-rs väljer
+  # prompten <doclang> och skip_special_tokens=false.
+  granite-vlm:
+    <<: *gpu
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    profiles: [gpu]
+    command:
+      - ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
+      - --revision
+      - ${GRANITE_REVISION:-5c755096c2bda47ca448794fb842f758dd959a58}
+      - --served-model-name
+      - ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
+      - --model-impl
+      - transformers
+      - --max-model-len
+      - "32768"
+      - --max-num-batched-tokens
+      - "16384"
+      - --limit-mm-per-prompt
+      - '{"image": 1}'
+      - --speculative-config
+      - '{"method": "mtp", "num_speculative_tokens": 3}'
+      - --api-server-count
+      - "2"
+      # Preliminärt: 0.30 + 0.55 (svg-worker) ska rymmas på ett kort.
+      # Verifieras på GPU-maskin (Steg 0 punkt 2).
+      - --gpu-memory-utilization
+      - "0.30"
+      - --trust-request-mm-kwargs
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - models:/models
+    shm_size: 8gb
+    expose: ["8000"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 900s
+
+  # Unlimited-SVG i vLLM v0.33.0 med processor-patchen (applicerad vid build, WP7).
+  svg-worker:
+    <<: *gpu
+    build:
+      context: ./docker
+      dockerfile: svg-worker.Dockerfile
+    image: docmirror-svg-worker:local
+    profiles: [gpu]
+    command:
+      - baidu/Unlimited-SVG
+      - --revision
+      - b639846504cd82058351bd2db65da17c4a848b6c
+      - --served-model-name
+      - Unlimited-SVG
+      - --trust-remote-code
+      - --no-enable-prefix-caching
+      - --mm-processor-cache-gb
+      - "0"
+      - --limit-mm-per-prompt
+      - '{"image":1}'
+      - --max-model-len
+      - "32768"
+      - --max-num-seqs
+      - "1"
+      # Preliminärt: 0.55 + 0.30 (granite-vlm). Verifieras på GPU-maskin.
+      - --gpu-memory-utilization
+      - "0.55"
+      - --compilation-config
+      - '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8]}'
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+      CUDA_VISIBLE_DEVICES: "0"
+      VLLM_USE_V2_MODEL_RUNNER: "0"
+      TRITON_ALLOW_NON_CONSTEXPR_GLOBALS: "1"
+    volumes:
+      - models:/models
+    shm_size: 8gb
+    expose: ["8000"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 900s
+
+  # -------------------------------------------------------------------------
+  # Engångsjobb: laddar ner låsta modellrevisioner till volymen `models`.
+  # Enda tjänsten med utgående nätverk (egress).
+  fetch-models:
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    profiles: [fetch-models]
+    entrypoint: ["python3", "-c"]
+    command:
+      - |
+        from huggingface_hub import snapshot_download
+        for repo, rev in [
+            ("ibm-granite/granite-docling-v2-500m", "5c755096c2bda47ca448794fb842f758dd959a58"),
+            ("ibm-granite/granite-docling-v2-2b", "1188de9c73d1944d15bbd03ea8691fffe9d1ac09"),
+            ("baidu/Unlimited-SVG", "b639846504cd82058351bd2db65da17c4a848b6c"),
+        ]:
+            print("downloading", repo, rev, flush=True)
+            snapshot_download(repo_id=repo, revision=rev)
+        print("done", flush=True)
+    environment:
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "0"
+    volumes:
+      - models:/models
+    networks: [egress]
+    restart: "no"
+
+  # -------------------------------------------------------------------------
+  # Utvecklarkommandon (profilen dev). Steget `toolchain` ur docmirror.Dockerfile,
+  # källkoden bind-monterad på /work, cargo-cache och target/ i namngivna volymer.
+  fmt: &dev
+    build:
+      context: .
+      dockerfile: docker/docmirror.Dockerfile
+      target: toolchain
+    image: docmirror-toolchain:local
+    profiles: [dev]
+    working_dir: /work
+    volumes:
+      - .:/work
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/work/target
+    command: ["cargo", "fmt", "--all"]
+
+  lint:
+    <<: *dev
+    command: ["sh", "-c", "cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings"]
+
+  test:
+    <<: *dev
+    command: ["cargo", "test", "--locked"]
+
+networks:
+  # Internt: ingen utgående trafik från docmirror, docling, granite-vlm, svg-worker.
+  backend:
+    internal: true
+  # Bara för fetch-models.
+  egress: {}
+
+volumes:
+  state:
+  models:
+  cargo-registry:
+  cargo-target:

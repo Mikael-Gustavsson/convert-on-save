@@ -1,0 +1,43 @@
+#!/bin/sh
+# Pre-commit-hook för docmirror (POSIX sh).
+#
+# Om någon staged fil ligger utanför docs/ och inte är en .md-fil byggs stegen
+# `lint` och `test` i docker/docmirror.Dockerfile. Commit avbryts om något fallerar.
+# Ingen lokal Rust-verktygskedja behövs, bara Docker (eller Podman med docker-alias).
+#
+# Aktiveras en gång per klon:  git config --local core.hooksPath .githooks
+
+set -eu
+
+needs_build=0
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
+
+# Läs en sökväg per rad (klarar mellanslag i filnamn).
+while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    case "$file" in
+        docs/*) ;;
+        *.md) ;;
+        *) needs_build=1 ;;
+    esac
+done <<EOF_FILES
+$staged
+EOF_FILES
+
+if [ "$needs_build" -eq 0 ]; then
+    echo "pre-commit: bara dokumentation ändrad, hoppar över lint/test."
+    exit 0
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+for target in lint test; do
+    echo "pre-commit: docker build --target $target ..."
+    if ! docker build -f docker/docmirror.Dockerfile --target "$target" .; then
+        echo "pre-commit: steget '$target' fallerade, commit avbryts." >&2
+        exit 1
+    fi
+done
+
+echo "pre-commit: lint och test är gröna."

@@ -1,0 +1,120 @@
+# Exempelkonfiguration för docmirror.
+#
+# Monteras på /config/config.toml i docmirror-containern (se compose.yaml).
+# Alla värden nedan är standardvärden: en nyckel som tas bort får samma värde.
+# Okända nycklar ger fel (stavfel upptäcks). Prioritet, lägst först:
+# standardvärden < den här filen < miljövariabler (DOCMIRROR_*) och CLI-flaggor.
+#
+# Ett enhetstest kontrollerar att filen motsvarar standardvärdena i
+# crates/docmirror/src/config.rs. Ändra båda samtidigt.
+
+# Bas för source_url i varje .md: originalets adress så som användaren når den,
+# t.ex. "file://filserver.example/projekt/", '\\filserver\projekt\' eller
+# "https://gitea.example/org/repo/raw/branch/main/". Saknas den används source_path
+# och en varning loggas. Överstyrs av DOCMIRROR_SOURCE_URL_BASE / --source-url-base.
+# source_url_base = "file://filserver.example/projekt/"
+
+# Jämför målsökvägar skiftlägesokänsligt vid kollisionskontroll
+# (Rapport.pdf och rapport.pdf får då olika namn med suffixet ~<6 tecken>).
+case_insensitive_target = true
+
+# Ta med dolda filer och kataloger (namn som börjar med "."). Flagga: --include-hidden.
+include_hidden = false
+
+# Följ symlänkar. Ska normalt vara avstängt.
+follow_symlinks = false
+
+# Glob-mönster, relativa källträdets rot, som undantas helt (t.ex. klass 4-data).
+# Undantagna filer får ingen .md och ingen indexpost; finns något sedan tidigare tas
+# det bort vid nästa körning.
+exclude = []
+
+# Markörfil: en katalog som innehåller filen hoppas över med allt under sig.
+ignore_marker = ".docmirror-ignore"
+
+# Temporära filer som alltid hoppas över (glob mot filnamnet).
+temp_file_patterns = ["~$*", ".~lock.*#", "*.tmp"]
+
+# Parallellism för crawl och I/O. Flagga: --workers N.
+workers = 4
+
+# _index.jsonl skrivs om atomiskt efter så här många konverterade filer
+# (och alltid när körningen avslutas).
+checkpoint_interval = 50
+
+# Journal, loggar, rapporter och cache. Får aldrig ligga inuti målträdet.
+state_dir = "/state"
+
+# Textnormalisering så att rg hittar det man förväntar sig. Varje regel kan stängas
+# av. Påverkar aldrig source_path eller source_url.
+[normalize]
+nfc = true                      # Unicode NFC i innehållet
+expand_ligatures = true         # "ﬁ" -> "fi"
+remove_soft_hyphens = true      # U+00AD
+remove_zero_width = true        # U+200B m.fl.
+join_paragraph_lines = true     # ett stycke per rad
+dehyphenate = true              # "doku-" + "ment" -> "dokument" där det är säkert
+join_table_cell_lines = true    # radbrytningar i tabellceller slås ihop
+
+[images]
+# Bilder vars kortaste sida är mindre än så här (px) hoppas över och loggas.
+min_side_px = 32
+
+# Klassificering diagram/foto. Diagram vektoriseras, foton behålls som raster.
+# Tröskelvärdena är preliminära och kalibreras i utvärderingen.
+[images.classification]
+use_docling_classifier = true       # Doclings klass används när den finns (bara PDF-figurer)
+photo_classes = ["photograph"]      # Docling-klasser som räknas som foto
+min_confidence = 0.3                # lägre konfidens -> heuristiken avgör
+diagram_max_unique_colors = 1024    # heuristik: få unika färger tyder på diagram
+diagram_min_edge_ratio = 0.05       # heuristik: hög kantandel tyder på diagram
+
+# Gemensamt för alla HTTP-anrop: tidsgräns för anslutning och omförsök med backoff.
+[http]
+connect_timeout_secs = 10
+max_retries = 3
+backoff_initial_ms = 500
+backoff_max_ms = 30000
+
+[docling]
+# "rs" = docling-rs-serve (standard), "py" = Python-docling-serve (profilen docling-py).
+# Överstyrs av DOCMIRROR_DOCLING_BACKEND / --docling-backend.
+backend = "rs"
+url = "http://docling:5001"
+timeout_secs = 900             # per HTTP-anrop
+document_timeout_secs = 600    # skickas till Docling; ger delresultat
+max_concurrency = 2
+# OCR: inbyggda PP-OCR klarar bara en/ch, därför Tesseract med svenska.
+ocr_engine = "tesseract"
+ocr_lang = "swe"
+picture_classification = true  # Doclings bildklassificerare (26 klasser)
+picture_ocr = true             # text i bilder blir sökbar text i .md
+
+[vlm]
+# VLM-vägen (Granite Docling V2 i granite-vlm). Flagga: --no-vlm / DOCMIRROR_NO_VLM.
+enabled = true
+# "500m" (standard) eller "2b". Flagga: --model. Måste stämma med modellen som
+# granite-vlm serverar (GRANITE_MODEL i .env).
+model = "500m"
+# Skicka fine_route=true för alla sidor (bara 500M; 2B saknar fin väg).
+# Täthetsroutern kan inte köras på klientsidan. Sätts i praktiken via
+# DOCLING_RS_VLM_EXTRA_BODY i compose.yaml och ska stämma med den.
+fine_route = true
+temperature = 0.0
+max_tokens = 8192
+url = "http://granite-vlm:8000/v1"
+timeout_secs = 600
+max_concurrency = 4
+
+[svg]
+# Vektorisering med Unlimited-SVG i svg-worker. Flagga: --no-svg / DOCMIRROR_NO_SVG.
+enabled = true
+url = "http://svg-worker:8000/v1"
+model = "Unlimited-SVG"
+model_revision = "b639846504cd82058351bd2db65da17c4a848b6c"
+temperature = 0.0          # Unlimited-SVG rekommenderar 0–0,3 för diagram och ritningar
+retry_temperature = 0.3    # det enda omförsöket; 0 skulle ge samma svar igen
+max_tokens = 30000
+max_svg_bytes = 1048576    # större SVG räknas som misslyckad -> originalraster
+timeout_secs = 1800
+max_concurrency = 1        # svg-worker körs med --max-num-seqs 1
