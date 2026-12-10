@@ -1,0 +1,154 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "png-text",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 10496273808583199332,
+    "filename": "png-text"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 33.4,
+            "t": 365.63,
+            "r": 481.64,
+            "b": 306.25,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            19
+          ]
+        }
+      ],
+      "orig": "Räksmörgås på Åland",
+      "text": "Räksmörgås på Åland",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 35.16,
+            "t": 282.03,
+            "r": 502.73,
+            "b": 230.47,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            19
+          ]
+        }
+      ],
+      "orig": "Fakturanummer 12345",
+      "text": "Fakturanummer 12345"
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 33.4,
+            "t": 207.81,
+            "r": 406.05,
+            "b": 144.53,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            17
+          ]
+        }
+      ],
+      "orig": "Över ån går tåget",
+      "text": "Över ån går tåget"
+    }
+  ],
+  "pictures": [],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 900.0,
+        "height": 400.0
+      },
+      "page_no": 1
+    }
+  },
+  "confidence": {
+    "parse_score": null,
+    "layout_score": 0.6939012010892233,
+    "table_score": null,
+    "ocr_score": 0.9887054562568665,
+    "mean_grade": "good",
+    "low_grade": "fair",
+    "mean_score": 0.8413033286730449,
+    "low_score": 0.7086414138476054,
+    "pages": {
+      "1": {
+        "parse_score": null,
+        "layout_score": 0.6939012010892233,
+        "table_score": null,
+        "ocr_score": 0.9887054562568665,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8413033286730449,
+        "low_score": 0.7086414138476054
+      }
+    }
+  }
+}

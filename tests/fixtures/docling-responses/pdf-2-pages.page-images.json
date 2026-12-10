@@ -1,0 +1,220 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "pdf-2-pages",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 8789558695525140235,
+    "filename": "pdf-2-pages"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      },
+      {
+        "$ref": "#/texts/3"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 776.12,
+            "r": 273.22,
+            "b": 754.74,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            19
+          ]
+        }
+      ],
+      "orig": "Sida ett: Inledning",
+      "text": "Sida ett: Inledning",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 728.43,
+            "r": 291.82,
+            "b": 677.46,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            79
+          ]
+        }
+      ],
+      "orig": "Göteborgs hamn är Nordens största. Här hälsar vi på älgar och ödlor. ÅÄÖ åäö éü",
+      "text": "Göteborgs hamn är Nordens största. Här hälsar vi på älgar och ödlor. ÅÄÖ åäö éü"
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72.08,
+            "t": 776.12,
+            "r": 360.42,
+            "b": 754.74,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            24
+          ]
+        }
+      ],
+      "orig": "Sida två: Sammanfattning",
+      "text": "Sida två: Sammanfattning",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72.08,
+            "t": 728.43,
+            "r": 284.85,
+            "b": 677.46,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            82
+          ]
+        }
+      ],
+      "orig": "Malmö, Örebro och Luleå besöktes. Kostnaden blev 4 567 kronor. Slut på dokumentet.",
+      "text": "Malmö, Örebro och Luleå besöktes. Kostnaden blev 4 567 kronor. Slut på dokumentet."
+    }
+  ],
+  "pictures": [],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 144,
+        "size": {
+          "width": 1191.0,
+          "height": 1684.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      },
+      "page_no": 1
+    },
+    "2": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 144,
+        "size": {
+          "width": 1191.0,
+          "height": 1684.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      },
+      "page_no": 2
+    }
+  },
+  "confidence": {
+    "parse_score": 1.0,
+    "layout_score": 0.7719086557626724,
+    "table_score": null,
+    "ocr_score": null,
+    "mean_grade": "good",
+    "low_grade": "fair",
+    "mean_score": 0.8859543278813362,
+    "low_score": 0.7833132229745388,
+    "pages": {
+      "1": {
+        "parse_score": 1.0,
+        "layout_score": 0.7660807967185974,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8830403983592987,
+        "low_score": 0.7777767568826676
+      },
+      "2": {
+        "parse_score": 1.0,
+        "layout_score": 0.7777365148067474,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8888682574033737,
+        "low_score": 0.7888496890664101
+      }
+    }
+  }
+}

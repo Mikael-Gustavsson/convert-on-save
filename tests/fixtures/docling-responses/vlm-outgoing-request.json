@@ -1,0 +1,1 @@
+{"model": "ibm-granite/granite-docling-v2-500m", "temperature": 0, "messages": [{"role": "user", "content": [{"type": "text", "text": "<doclang>"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,<150151 chars>"}}]}], "max_tokens": 8192, "skip_special_tokens": false, "stop": ["</doclang>", "<|end_of_text|>"], "include_stop_str_in_output": true}

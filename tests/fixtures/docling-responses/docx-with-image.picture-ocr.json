@@ -1,0 +1,306 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "docx-with-image",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2621179292534103162,
+    "filename": "docx-with-image"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/1"
+        },
+        {
+          "$ref": "#/texts/2"
+        }
+      ],
+      "content_layer": "body",
+      "label": "title",
+      "prov": [],
+      "orig": "Årsrapport för Västerås kommun",
+      "text": "Årsrapport för Västerås kommun"
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Detta är en svensk text med å, ä och ö: Ölänningar äter ärtsoppa på torsdagar.",
+      "text": "Detta är en svensk text med å, ä och ö: Ölänningar äter ärtsoppa på torsdagar.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/pictures/0"
+        },
+        {
+          "$ref": "#/texts/3"
+        },
+        {
+          "$ref": "#/tables/0"
+        },
+        {
+          "$ref": "#/texts/4"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Flödesschema",
+      "text": "Flödesschema",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/texts/2"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Figur 1: Flöde från källa till mål.",
+      "text": "Figur 1: Flöde från källa till mål.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/4",
+      "parent": {
+        "$ref": "#/texts/2"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Slutord: tack för läsningen.",
+      "text": "Slutord: tack för läsningen.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    }
+  ],
+  "pictures": [
+    {
+      "self_ref": "#/pictures/0",
+      "parent": {
+        "$ref": "#/texts/2"
+      },
+      "children": [],
+      "content_layer": "body",
+      "meta": {
+        "description": {
+          "created_by": "ppocr",
+          "text": "Källa\nMål"
+        }
+      },
+      "label": "picture",
+      "prov": [],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 72,
+        "size": {
+          "width": 400.0,
+          "height": 250.0
+        },
+        "uri": "data:image/png;base64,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"
+      },
+      "annotations": [
+        {
+          "kind": "description",
+          "text": "Källa\nMål",
+          "provenance": "ppocr"
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "parent": {
+        "$ref": "#/texts/2"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "table",
+      "prov": [],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "data": {
+        "table_cells": [
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Område",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "Kostnad",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Skötsel av grönytor",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "1 234 kr",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          }
+        ],
+        "num_rows": 2,
+        "num_cols": 2,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Område",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "Kostnad",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Skötsel av grönytor",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "1 234 kr",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            }
+          ]
+        ]
+      },
+      "annotations": []
+    }
+  ],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {}
+}

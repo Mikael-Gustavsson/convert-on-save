@@ -1,0 +1,15 @@
+{
+  "document": {
+    "filename": "docx-with-image.docx",
+    "md_content": "# Årsrapport för Västerås kommun\n\nDetta är en svensk text med å, ä och ö: Ölänningar äter ärtsoppa på torsdagar.\n\n## Flödesschema\n\n<!-- image -->\n\nFigur 1: Flöde från källa till mål.\n\n| Område              | Kostnad   |\n|---------------------|-----------|\n| Skötsel av grönytor | 1 234 kr  |\n\nSlutord: tack för läsningen.\n",
+    "json_content": null,
+    "html_content": null,
+    "text_content": null,
+    "doctags_content": null,
+    "doclang_content": null
+  },
+  "status": "success",
+  "errors": [],
+  "processing_time": 0.00713621,
+  "timings": {}
+}

@@ -1,0 +1,402 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "pdf-with-images",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 8802138023058115757,
+    "filename": "pdf-with-images"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/pictures/0"
+      },
+      {
+        "$ref": "#/pictures/1"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 785.98,
+            "r": 377.86,
+            "b": 764.61,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            28
+          ]
+        }
+      ],
+      "orig": "Rapport med bilder - Ödeshög",
+      "text": "Rapport med bilder - Ödeshög",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 754.74,
+            "r": 462.73,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            65
+          ]
+        }
+      ],
+      "orig": "Nedan visas ett flödesschema och ett fotografi från sjön Vättern.",
+      "text": "Nedan visas ett flödesschema och ett fotografi från sjön Vättern."
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "caption",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 488.36,
+            "r": 316.24,
+            "b": 476.85,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            42
+          ]
+        }
+      ],
+      "orig": "Figur 1: Flödesschema från källa till mål.",
+      "text": "Figur 1: Flödesschema från källa till mål."
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/pictures/1"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "caption",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72.08,
+            "t": 189.1,
+            "r": 356.93,
+            "b": 177.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            49
+          ]
+        }
+      ],
+      "orig": "Figur 2: Fotografi taget vid Vättern i gryningen.",
+      "text": "Figur 2: Fotografi taget vid Vättern i gryningen."
+    }
+  ],
+  "pictures": [
+    {
+      "self_ref": "#/pictures/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/2"
+        }
+      ],
+      "content_layer": "body",
+      "meta": {
+        "description": {
+          "created_by": "ppocr",
+          "text": "Källa\nMål"
+        },
+        "classification": {
+          "predictions": [
+            {
+              "confidence": 0.48426300287246704,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "flow_chart"
+            },
+            {
+              "confidence": 0.18059520423412323,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "engineering_drawing"
+            },
+            {
+              "confidence": 0.12613420188426971,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "line_chart"
+            },
+            {
+              "confidence": 0.09020769596099854,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "table"
+            },
+            {
+              "confidence": 0.06345395743846893,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "icon"
+            }
+          ]
+        }
+      },
+      "label": "picture",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 84.87,
+            "t": 674.17,
+            "r": 359.26,
+            "b": 521.25,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            0
+          ]
+        }
+      ],
+      "captions": [
+        {
+          "$ref": "#/texts/2"
+        }
+      ],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 144,
+        "size": {
+          "width": 547.0,
+          "height": 307.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      },
+      "annotations": [
+        {
+          "kind": "classification",
+          "provenance": "DocumentPictureClassifier",
+          "predicted_classes": [
+            {
+              "class_name": "flow_chart",
+              "confidence": 0.48426300287246704
+            },
+            {
+              "class_name": "engineering_drawing",
+              "confidence": 0.18059520423412323
+            },
+            {
+              "class_name": "line_chart",
+              "confidence": 0.12613420188426971
+            },
+            {
+              "class_name": "table",
+              "confidence": 0.09020769596099854
+            },
+            {
+              "class_name": "icon",
+              "confidence": 0.06345395743846893
+            }
+          ]
+        },
+        {
+          "kind": "description",
+          "text": "Källa\nMål",
+          "provenance": "ppocr"
+        }
+      ]
+    },
+    {
+      "self_ref": "#/pictures/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/3"
+        }
+      ],
+      "content_layer": "body",
+      "meta": {
+        "classification": {
+          "predictions": [
+            {
+              "confidence": 0.3201243579387665,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "other"
+            },
+            {
+              "confidence": 0.30476048588752747,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "scatter_plot"
+            },
+            {
+              "confidence": 0.09760560095310211,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "icon"
+            },
+            {
+              "confidence": 0.089571014046669,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "logo"
+            },
+            {
+              "confidence": 0.07234553247690201,
+              "created_by": "DocumentPictureClassifier",
+              "class_name": "chemistry_structure"
+            }
+          ]
+        }
+      },
+      "label": "picture",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 70.92,
+            "t": 440.68,
+            "r": 432.5,
+            "b": 200.61,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            0
+          ]
+        }
+      ],
+      "captions": [
+        {
+          "$ref": "#/texts/3"
+        }
+      ],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 144,
+        "size": {
+          "width": 722.0,
+          "height": 482.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      },
+      "annotations": [
+        {
+          "kind": "classification",
+          "provenance": "DocumentPictureClassifier",
+          "predicted_classes": [
+            {
+              "class_name": "other",
+              "confidence": 0.3201243579387665
+            },
+            {
+              "class_name": "scatter_plot",
+              "confidence": 0.30476048588752747
+            },
+            {
+              "class_name": "icon",
+              "confidence": 0.09760560095310211
+            },
+            {
+              "class_name": "logo",
+              "confidence": 0.089571014046669
+            },
+            {
+              "class_name": "chemistry_structure",
+              "confidence": 0.07234553247690201
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 1
+    }
+  },
+  "confidence": {
+    "parse_score": 1.0,
+    "layout_score": 0.8804652194182078,
+    "table_score": null,
+    "ocr_score": null,
+    "mean_grade": "excellent",
+    "low_grade": "good",
+    "mean_score": 0.9402326097091038,
+    "low_score": 0.8864419584472973,
+    "pages": {
+      "1": {
+        "parse_score": 1.0,
+        "layout_score": 0.8804652194182078,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "excellent",
+        "low_grade": "good",
+        "mean_score": 0.9402326097091038,
+        "low_score": 0.8864419584472973
+      }
+    }
+  }
+}
