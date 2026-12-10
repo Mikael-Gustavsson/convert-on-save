@@ -992,7 +992,9 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     if let Some(new_route) = router::refine_route(&doc, &policy) {
         let vlm_opts = ConvertOptions::from_config(&env.config, new_route);
         match converters.get(new_route).convert(&file, &vlm_opts).await {
-            Ok(d) if d.status != DocStatus::Failed => doc = d,
+            // Bara ok/partial ersätter native-resultatet. docling-rs svarar 422 (blir
+            // `unsupported`) när alla VLM-sidor misslyckas, t.ex. fel modell i vLLM.
+            Ok(d) if matches!(d.status, DocStatus::Ok | DocStatus::Partial) => doc = d,
             Ok(d) => {
                 let why = d.status_reason.unwrap_or_default();
                 tracing::warn!(

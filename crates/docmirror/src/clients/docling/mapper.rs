@@ -61,6 +61,8 @@ pub struct Mapped {
     pub counts: Counts,
     /// Första `title`.
     pub title: Option<String>,
+    /// Sidor som Docling OCR:ade (saknade textlager), stigande.
+    pub ocr_pages: Vec<u32>,
 }
 
 /// Vilket slags lägesmarkör filtypen får.
@@ -90,7 +92,22 @@ pub fn map_document(doc: &DoclingDocument, filetype: &str, opts: &MapOptions) ->
         blocks: m.blocks,
         counts,
         title: m.title,
+        ocr_pages: ocr_pages(doc),
     }
+}
+
+/// Sidor med `confidence.pages[n].ocr_score` satt: Docling hittade inget textlager och
+/// körde OCR (`text_layer_only=auto`). Används av `router::refine_route`.
+pub fn ocr_pages(doc: &DoclingDocument) -> Vec<u32> {
+    let mut pages: Vec<u32> = doc
+        .confidence
+        .iter()
+        .flat_map(|c| c.pages.iter())
+        .filter(|(_, p)| p.ocr_score.is_some())
+        .filter_map(|(n, _)| n.parse().ok())
+        .collect();
+    pages.sort_unstable();
+    pages
 }
 
 fn counts(doc: &DoclingDocument, filetype: &str) -> Counts {

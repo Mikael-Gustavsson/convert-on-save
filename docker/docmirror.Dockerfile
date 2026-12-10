@@ -8,6 +8,7 @@
 #   builder    statisk release-binär för x86_64-unknown-linux-musl
 #   lint       cargo fmt --check + cargo clippy -D warnings
 #   test       cargo test
+#   mock-openai  FROM scratch: OpenAI-kompatibel mock (granite-vlm/svg-worker) för profilen mock
 #   runtime    FROM scratch: bara binären, exempelkonfiguration och licenser (standard)
 #
 # Exempel:
@@ -82,6 +83,27 @@ RUN --mount=type=cache,id=docmirror-cargo-registry,target=/usr/local/cargo/regis
     --mount=type=cache,id=docmirror-cargo-target,target=/work/target,sharing=locked \
     find crates -name '*.rs' -exec touch {} + \
  && cargo test --locked
+
+# ---------------------------------------------------------------------------
+# Mock av granite-vlm/svg-worker (profilen mock, testerna): statisk binär i en tom
+# avbild. Står före runtime så att runtime förblir standardsteget.
+FROM deps AS mock-builder
+ARG TARGET_TRIPLE
+COPY . .
+RUN --mount=type=cache,id=docmirror-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=docmirror-cargo-target,target=/work/target,sharing=locked \
+    find crates -name '*.rs' -exec touch {} + \
+ && cargo build --release --locked --target "${TARGET_TRIPLE}" -p mock-openai --bin mock-openai \
+ && mkdir -p /out \
+ && cp "target/${TARGET_TRIPLE}/release/mock-openai" /out/mock-openai \
+ && file /out/mock-openai | grep -Eq 'static(-pie)? linked'
+
+FROM scratch AS mock-openai
+COPY --from=mock-builder /out/mock-openai /mock-openai
+COPY LICENSE /licenses/LICENSE
+USER 65532:65532
+EXPOSE 8000
+ENTRYPOINT ["/mock-openai"]
 
 # ---------------------------------------------------------------------------
 # Standardsteget: statisk binär i en tom avbild, numerisk icke-root-användare.

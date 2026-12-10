@@ -96,20 +96,22 @@ skip_page_furniture = true     # hoppa över sidhuvud och sidfot (page_header/pa
 [vlm]
 # VLM-vägen (Granite Docling V2 i granite-vlm). Flagga: --no-vlm / DOCMIRROR_NO_VLM.
 enabled = true
-# "500m" (standard) eller "2b". Flagga: --model. Måste stämma med modellen som
-# granite-vlm serverar (GRANITE_MODEL i .env).
+# "500m" (standard) eller "2b". Flagga: --model / DOCMIRROR_VLM_MODEL (compose sätter
+# den från GRANITE_MODEL). Måste stämma med modellen som granite-vlm serverar: vid start
+# kontrolleras GET {url}/models, och vid avvikelse avbryts körningen.
 model = "500m"
 # Skicka fine_route=true för alla sidor (bara 500M; 2B saknar fin väg).
-# Täthetsroutern kan inte köras på klientsidan. Sätts i praktiken via
-# DOCLING_RS_VLM_EXTRA_BODY i compose.yaml och ska stämma med den.
+# Täthetsroutern kan inte köras på klientsidan. Sätts i praktiken av docling
+# (GRANITE_FINE_ROUTE i compose.yaml) och ska stämma med den.
 fine_route = true
 temperature = 0.0
 max_tokens = 8192
 url = "http://granite-vlm:8000/v1"
 timeout_secs = 600
 max_concurrency = 4
-# En PDF med färre icke-blanka tecken per sida än så här på native-vägen räknas som
-# skannad och går om till VLM-vägen (om den är påslagen).
+# En PDF vars textlager har färre icke-blanka tecken per sida än så här räknas som
+# skannad och går om till VLM-vägen (om den är påslagen). Text från sidor som Docling
+# OCR:ade (utan textlager) räknas inte. Fristående bilder går alltid native med OCR.
 min_chars_per_page = 50
 
 [svg]

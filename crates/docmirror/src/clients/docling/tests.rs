@@ -520,3 +520,29 @@ async fn fr08_document_conversion_and_unsupported_and_unreachable() {
             .contains("not reachable")
     );
 }
+
+#[tokio::test]
+async fn wp6_vlm_request_carries_selected_model() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/convert"))
+        .respond_with(json(fixture_bytes("vlm-mock-scanned.json")))
+        .mount(&server)
+        .await;
+    let c = client(&server, DoclingBackend::Rs);
+    let mut cfg = Config::default();
+    cfg.vlm.model = VlmModel::B2;
+    let vlm = ConvertOptions::from_config(&cfg, Route::Vlm);
+    c.convert(&ConvertRequest::new(b"%PDF-1.7".to_vec(), "pdf", &vlm))
+        .await
+        .unwrap();
+    c.convert(&request("pdf", Route::Native)).await.unwrap();
+    let b = bodies(&server).await;
+    assert!(has_field(&b[0], "pipeline", "vlm"));
+    assert!(has_field(
+        &b[0],
+        "vlm_model",
+        "ibm-granite/granite-docling-v2-2b"
+    ));
+    assert!(!b[1].contains("vlm_model"), "{}", b[1]);
+}

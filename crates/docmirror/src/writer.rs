@@ -489,6 +489,7 @@ mod tests {
             title: None,
             blocks,
             versions: BTreeMap::from([("docling".into(), "2.100.1".into())]),
+            ocr_pages: Vec::new(),
         }
     }
 

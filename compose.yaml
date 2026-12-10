@@ -7,6 +7,12 @@
 #   fetch-models  engångsjobb som laddar ner modellvikter till volymen `models`
 #   dev           fmt, lint, test, itest (verktygskedjan i container, källkoden
 #                 bind-monterad; itest startar docling)
+#   mock          docmirror-mock + docling + mock-granite + mock-svg: VLM- och SVG-vägen
+#                 utan GPU (mock-openai under namnen granite-vlm/svg-worker), samt
+#                 itest-mock (testet vlm_mock_live)
+#
+# GRANITE_MODEL=500m|2b (standard 500m) väljer Granite Docling V2 för granite-vlm,
+# docling (DOCLING_RS_VLM_MODEL, fin väg bara för 500m) och docmirror (--model).
 #
 # Exempel (se AGENTS.md):
 #   docker compose --profile gpu run --rm docmirror convert /src /dst
@@ -15,7 +21,8 @@
 #
 # Värdspecifika sökvägar sätts i .env (kopiera .env.example).
 # Kombinera inte profilerna gpu/cpu med docling-py: båda Docling-tjänsterna använder
-# nätverksnamnet `docling`.
+# nätverksnamnet `docling`. Kombinera inte heller gpu med mock: mockarna använder
+# nätverksnamnen `granite-vlm` och `svg-worker`.
 
 name: docmirror
 
@@ -63,7 +70,26 @@ x-docling-rs: &docling-rs
   user: "10001:10001"
   read_only: true
   tmpfs: [/tmp]
-  command: ["docling-serve", "--addr", "0.0.0.0:5001", "--warmup", "--no-ui"]
+  # GRANITE_MODEL (500m|2b) väljer DOCLING_RS_VLM_MODEL (repo-id:t, samma som
+  # --served-model-name i granite-vlm, så att docling-rs väljer Granite-prompten) och
+  # fin väg: DOCLING_RS_VLM_EXTRA_BODY med fine_route=true bara för 500m och bara med
+  # GRANITE_FINE_ROUTE=true (2B saknar fin väg). docmirror skickar dessutom vlm_model
+  # per anrop. Ett okänt värde avbryter starten.
+  entrypoint: ["/bin/sh", "-c"]
+  command:
+    - |
+      set -eu
+      case "$${GRANITE_MODEL}" in
+        500m|2b) ;;
+        *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+      esac
+      export DOCLING_RS_VLM_MODEL="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+      if [ "$${GRANITE_MODEL}" = 500m ] && [ "$${GRANITE_FINE_ROUTE}" = true ]; then
+        export DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'
+      else
+        unset DOCLING_RS_VLM_EXTRA_BODY
+      fi
+      exec docling-serve --addr 0.0.0.0:5001 --warmup --no-ui
   expose: ["5001"]
   networks: [backend]
   healthcheck:
@@ -90,6 +116,8 @@ services:
     profiles: [gpu]
     environment:
       <<: *docmirror-env
+      # --model följer GRANITE_MODEL; en avvikande --model stoppas av modellkontrollen.
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
     depends_on:
       docling:
         condition: service_healthy
@@ -121,20 +149,37 @@ services:
       docling-py:
         condition: service_healthy
 
+  # VLM- och SVG-vägen mot mockarna (profilen mock), utan GPU.
+  docmirror-mock:
+    <<: *docmirror
+    profiles: [mock]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+    depends_on:
+      docling:
+        condition: service_healthy
+      mock-granite:
+        condition: service_healthy
+      mock-svg:
+        condition: service_healthy
+
   # -------------------------------------------------------------------------
   # Docling (Rust-porten). Porten exponeras bara på backend-nätverket.
   docling:
     <<: *docling-rs
     # dev: för integrationstesterna (tjänsten itest).
-    profiles: [gpu, cpu, dev]
+    # mock: endpointen granite-vlm är då mock-granite (nätverksalias).
+    profiles: [gpu, cpu, dev, mock]
     environment:
-      # VLM-endpointen låses på serversidan; docmirror skickar bara pipeline=vlm.
+      # VLM-endpointen låses på serversidan (kräver inte --allow-url-fetch);
+      # docmirror skickar pipeline=vlm och vlm_model.
       DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
-      DOCLING_RS_VLM_MODEL: ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
       DOCLING_RS_VLM_TIMEOUT: "600"
+      # Modell och fin väg sätts av startskriptet i x-docling-rs.
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
       # Täthetsroutern kan inte köras på klientsidan: fin väg för alla sidor (500M).
-      # Tom sträng (GRANITE_EXTRA_BODY="") för 2B, som saknar fin väg.
-      DOCLING_RS_VLM_EXTRA_BODY: ${GRANITE_EXTRA_BODY-{"mm_processor_kwargs":{"fine_route":true}}}
+      GRANITE_FINE_ROUTE: ${GRANITE_FINE_ROUTE:-true}
       # Inbyggda PP-OCR klarar bara en/ch; Tesseract med svenska som standard.
       DOCLING_RS_OCR_ENGINE: tesseract
       DOCLING_RS_OCR_LANG: swe
@@ -158,40 +203,57 @@ services:
 
   # -------------------------------------------------------------------------
   # Granite Docling V2 i vLLM v0.35.0 (första versionen med stödet).
-  # --served-model-name måste innehålla "granite-docling-v2" så att docling-rs väljer
-  # prompten <doclang> och skip_special_tokens=false.
+  # GRANITE_MODEL=500m|2b väljer repo och låst revision (docs/steg0-modeller.md 2.2):
+  #   500m  ibm-granite/granite-docling-v2-500m@5c755096c2bda47ca448794fb842f758dd959a58
+  #         med --gpu-memory-utilization (GRANITE_GPU_MEMORY_UTILIZATION, standard 0.30:
+  #         preliminärt, 0.30 + 0.55 för svg-worker på ett kort, verifieras på GPU) och
+  #         --trust-request-mm-kwargs (fine_route per anrop)
+  #   2b    ibm-granite/granite-docling-v2-2b@1188de9c73d1944d15bbd03ea8691fffe9d1ac09
+  #         utan --trust-request-mm-kwargs (ingen fin väg) och, som i modellkortet, utan
+  #         --gpu-memory-utilization om inte GRANITE_GPU_MEMORY_UTILIZATION är satt
+  #         (sätt den när svg-worker delar kortet; vLLM:s standard är 0.9)
+  # --served-model-name = repo-id:t. Det innehåller "granite-docling-v2", så docling-rs
+  # väljer prompten <doclang> och skip_special_tokens=false, och docmirror kontrollerar
+  # det med GET /v1/models. Skriptet ersätter avbildens ENTRYPOINT (vllm serve).
   granite-vlm:
     <<: *gpu
     image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     profiles: [gpu]
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
-      - --revision
-      - ${GRANITE_REVISION:-5c755096c2bda47ca448794fb842f758dd959a58}
-      - --served-model-name
-      - ${GRANITE_MODEL:-ibm-granite/granite-docling-v2-500m}
-      - --model-impl
-      - transformers
-      - --max-model-len
-      - "32768"
-      - --max-num-batched-tokens
-      - "16384"
-      - --limit-mm-per-prompt
-      - '{"image": 1}'
-      - --speculative-config
-      - '{"method": "mtp", "num_speculative_tokens": 3}'
-      - --api-server-count
-      - "2"
-      # Preliminärt: 0.30 + 0.55 (svg-worker) ska rymmas på ett kort.
-      # Verifieras på GPU-maskin (Steg 0 punkt 2).
-      - --gpu-memory-utilization
-      - "0.30"
-      - --trust-request-mm-kwargs
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
+      - |
+        set -eu
+        case "$${GRANITE_MODEL}" in
+          500m)
+            revision=5c755096c2bda47ca448794fb842f758dd959a58
+            set -- --gpu-memory-utilization "$${GRANITE_GPU_MEMORY_UTILIZATION:-0.30}" --trust-request-mm-kwargs
+            ;;
+          2b)
+            revision=1188de9c73d1944d15bbd03ea8691fffe9d1ac09
+            set --
+            if [ -n "$${GRANITE_GPU_MEMORY_UTILIZATION:-}" ]; then
+              set -- --gpu-memory-utilization "$${GRANITE_GPU_MEMORY_UTILIZATION}"
+            fi
+            ;;
+          *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+        esac
+        repo="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+        echo "granite-vlm: $${repo}@$${revision} $$*"
+        exec vllm serve "$${repo}" \
+          --revision "$${revision}" \
+          --served-model-name "$${repo}" \
+          --model-impl transformers \
+          --max-model-len 32768 \
+          --max-num-batched-tokens 16384 \
+          --limit-mm-per-prompt '{"image": 1}' \
+          --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}' \
+          --api-server-count 2 \
+          --host 0.0.0.0 \
+          --port 8000 \
+          "$$@"
     environment:
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      GRANITE_GPU_MEMORY_UTILIZATION: ${GRANITE_GPU_MEMORY_UTILIZATION:-}
       HF_HOME: /models
       HF_HUB_OFFLINE: "1"
     volumes:
@@ -258,6 +320,43 @@ services:
       start_period: 900s
 
   # -------------------------------------------------------------------------
+  # Mockar av granite-vlm och svg-worker (profilen mock): mock-openai, FROM scratch.
+  # Nås under samma nätverksnamn som de riktiga tjänsterna, så docling och docmirror
+  # använder sina vanliga URL:er. Varje anrop loggas som en JSON-rad på stdout
+  # (docker compose --profile mock logs mock-granite).
+  mock-granite: &mock-openai
+    build:
+      context: .
+      dockerfile: docker/docmirror.Dockerfile
+      target: mock-openai
+    image: docmirror-mock-openai:local
+    profiles: [mock]
+    read_only: true
+    environment:
+      MOCK_MODE: granite
+      MOCK_SERVED_MODEL: ibm-granite/granite-docling-v2-${GRANITE_MODEL:-500m}
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [granite-vlm]
+    healthcheck:
+      test: ["CMD", "/mock-openai", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mock-svg:
+    <<: *mock-openai
+    environment:
+      MOCK_MODE: svg
+      MOCK_SERVED_MODEL: Unlimited-SVG
+      # ok | broken | huge | first-broken-then-ok
+      MOCK_SVG: ${MOCK_SVG:-ok}
+    networks:
+      backend:
+        aliases: [svg-worker]
+
+  # -------------------------------------------------------------------------
   # Engångsjobb: laddar ner låsta modellrevisioner till volymen `models`.
   # Enda tjänsten med utgående nätverk (egress).
   fetch-models:
@@ -321,6 +420,22 @@ services:
     environment:
       DOCLING_URL: http://docling:5001
     command: ["cargo", "test", "--locked", "--", "--ignored", "docling_live"]
+
+  # VLM-vägen genom riktig docling-rs-serve mot mock-granite (testet vlm_mock_live).
+  itest-mock:
+    <<: *dev
+    profiles: [mock]
+    depends_on:
+      docling:
+        condition: service_healthy
+      mock-granite:
+        condition: service_healthy
+    networks: [backend, default]
+    environment:
+      DOCLING_URL: http://docling:5001
+      VLM_URL: http://granite-vlm:8000/v1
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+    command: ["cargo", "test", "--locked", "--test", "vlm_live", "--", "--ignored", "vlm_mock_live", "--nocapture"]
 
   # Genererar testkorpusen tests/fixtures/corpus/ och tests/fixtures/questions.jsonl
   # (WP2). Python och låsta bibliotek i egen avbild; skriptet bind-monteras.

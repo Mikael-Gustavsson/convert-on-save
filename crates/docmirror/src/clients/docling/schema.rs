@@ -71,6 +71,24 @@ pub struct DoclingDocument {
     pub pictures: Vec<PictureItem>,
     /// Sidor per sidnummer (som sträng).
     pub pages: BTreeMap<String, serde_json::Value>,
+    /// Konfidens per sida; `ocr_score` är satt för sidor som Docling OCR:ade.
+    pub confidence: Option<Confidence>,
+}
+
+/// Doclings konfidensrapport (`confidence`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Confidence {
+    /// Per sidnummer (som sträng).
+    pub pages: BTreeMap<String, PageConfidence>,
+}
+
+/// Konfidens för en sida.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct PageConfidence {
+    /// OCR-konfidens; `null` när sidan hade textlager och inte OCR:ades.
+    pub ocr_score: Option<f64>,
 }
 
 /// En nod med barn (`body`).

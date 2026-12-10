@@ -19,7 +19,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use thiserror::Error;
 
 use crate::clients::docling::mapper::MapOptions;
-use crate::clients::docling::{DoclingClient, DoclingConverter};
+use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
 use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
 use crate::images::RasterProcessor;
@@ -29,7 +29,8 @@ use crate::pipeline::{self, RunOptions, Services};
 /// Konverterare och bildflöde för `convert`: Docling (backend enligt `docling.backend`)
 /// för native-vägen och, om VLM är påslagen, samma klient med `pipeline=vlm` för
 /// VLM-vägen. Med `--no-vlm` är VLM-vägen en [`UnsupportedConverter`] (routern väljer
-/// den då aldrig).
+/// den då aldrig). Med VLM påslagen kontrollerar VLM-konverterarens `preflight` att
+/// `granite-vlm` (`vlm.url`) serverar modellen för `--model` ([`VlmCheck`]).
 pub fn default_services(config: &Config) -> anyhow::Result<Services> {
     let client = Arc::new(DoclingClient::from_config(config)?);
     let map = MapOptions {
@@ -38,7 +39,10 @@ pub fn default_services(config: &Config) -> anyhow::Result<Services> {
     let native: Arc<dyn Converter> =
         Arc::new(DoclingConverter::new(client.clone(), Route::Native, map));
     let vlm: Arc<dyn Converter> = if config.vlm.enabled {
-        Arc::new(DoclingConverter::new(client, Route::Vlm, map))
+        Arc::new(
+            DoclingConverter::new(client, Route::Vlm, map)
+                .with_vlm_check(VlmCheck::from_config(config)?),
+        )
     } else {
         Arc::new(UnsupportedConverter::with_reason(
             "VLM-vägen är avstängd (--no-vlm)",
@@ -121,8 +125,8 @@ pub enum Command {
 /// Flaggor som överstyr konfigurationen; delas av `convert` och `evaluate`.
 #[derive(Debug, Clone, Default, Args)]
 pub struct OverrideArgs {
-    /// Granite Docling V2-modell för VLM-vägen.
-    #[arg(long, value_enum)]
+    /// Granite Docling V2-modell för VLM-vägen; ska stämma med GRANITE_MODEL i granite-vlm.
+    #[arg(long, value_enum, env = "DOCMIRROR_VLM_MODEL")]
     pub model: Option<VlmModel>,
 
     /// Vektorisera inte; alla bilder skrivs som originalraster.

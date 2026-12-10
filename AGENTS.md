@@ -18,6 +18,9 @@ Instruktioner för agenter och utvecklare. Underlag: `specifikation.md` (uppdrag
 | `granite-vlm` | Granite Docling V2 bakom OpenAI-kompatibelt API | `vllm/vllm-openai:v0.35.0@sha256:626d4b15…` | Ja |
 | `svg-worker` | Unlimited-SVG bakom OpenAI-kompatibelt API | Egen, `docker/svg-worker.Dockerfile` på `vllm/vllm-openai:v0.33.0@sha256:d825baf9…` + processor-patch vid build | Ja |
 | `fetch-models` | Engångsjobb: laddar ner låsta modellrevisioner till volymen `models` | `vllm/vllm-openai:v0.35.0` | Nej |
+| `mock-granite`, `mock-svg` | Profilen `mock`: OpenAI-kompatibla mockar av `granite-vlm`/`svg-worker` (nätverksalias med samma namn) | Egen, `crates/mock-openai`, `FROM scratch` (steget `mock-openai` i `docker/docmirror.Dockerfile`, 1,3 MB) | Nej |
+
+`GRANITE_MODEL=500m|2b` (standard `500m`) styr `granite-vlm` (repo, låst revision, flaggor i ett startskript), `docling` (`DOCLING_RS_VLM_MODEL`, fin väg) och `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
 
 Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` används bara av `fetch-models`. Volymer: `models` (vikter, delas av GPU-tjänsterna, som körs med `HF_HUB_OFFLINE=1`), `state` (journal, loggar, rapporter, cache), samt bind-monteringar `/src:ro` och `/dst`.
 
@@ -42,6 +45,7 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 | `invariants` | `invariants::check(dst)`: kontroll av `DST`-invarianterna (tester, release-kontroll) | 4 |
 | `logging` | `tracing` till stdout och körlogg `<state>/logs/run-<tid>.jsonl` | 4 |
 | `clients::http` | Gemensamt HTTP-lager: reqwest (rustls/ring), tidsgräns, omförsök med backoff, semafor per tjänst | 5 |
+| `clients::openai` | `GET {base}/models` och kontrollen att rätt modell serveras (`granite-vlm`) | 6 |
 | `clients::docling` | Klient `rs`/`py` mot Docling, `DoclingConverter` (native och VLM), hälsokontroll; `schema` (serde-modell av DoclingDocument), `mapper` (DoclingDocument → mellanmodellen) | 5 |
 | `clients::svg` | Klient mot `svg-worker` | 7 |
 | `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup), `multipage` (flersidig TIFF → PNG per sida); klassificering och SVG i WP7 | 4, 5, 7 |
@@ -156,11 +160,38 @@ docker compose --profile dev down             # stoppar docling igen
 
 Invarianterna för ett befintligt `DST` (t.ex. efter en körning med runtime-avbilden) kontrolleras med `docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test cargo test --locked --test docling_live -- --ignored check_dst_from_env`.
 
-GPU-beroende integrationstester är `#[ignore]` och körs uttryckligen på en GPU-maskin, t.ex. `docker compose --profile dev run --rm test cargo test --locked -- --ignored` mot startade GPU-tjänster.
+Frågekontrollen (`questions.jsonl`, sökord på samma rad + rätt läge) och invarianterna mot ett befintligt `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` godtar namngivna missar (t.ex. i profilen `mock`, där mock-VLM:en ersätter den skannade PDF:ens text):
+
+```sh
+docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test \
+  cargo test --locked --test docling_live -- --ignored questions_from_env --nocapture
+```
+
+Profilen `mock` (VLM- och SVG-vägen utan GPU; `docling` mot `mock-granite`):
+
+```sh
+docker compose --profile mock build                              # docmirror + mock-openai
+docker compose --profile mock run --rm docmirror-mock convert /src /dst
+docker compose --profile mock run --rm itest-mock                # vlm_mock_live (riktig docling-rs → mock)
+docker compose --profile mock logs mock-granite                  # JSON-rad per anrop (model, prompt, temperature, max_tokens …)
+docker compose --profile mock down
+docker compose --profile mock config -q
+```
+
+`mock-openai` styrs med `MOCK_MODE=granite|svg`, `MOCK_SERVED_MODEL`, `MOCK_SVG=ok|broken|huge|first-broken-then-ok` (i compose `MOCK_SVG` från `.env`), `MOCK_HUGE_BYTES` och `MOCK_DOCLANG_FILE` (eget DocLang-svar). Kombinera inte `mock` med `gpu`.
+
+GPU-beroende integrationstester är `#[ignore]` och körs uttryckligen på en GPU-maskin. `gpu_live_granite` (riktig `granite-vlm`, skannad PDF via VLM):
+
+```sh
+docker compose --profile gpu up -d docling granite-vlm
+docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+  -e VLM_URL=http://granite-vlm:8000/v1 -e DOCMIRROR_VLM_MODEL=500m itest \
+  cargo test --locked --test vlm_live -- --ignored gpu_live_granite --nocapture
+```
 
 ### Konfiguration
 
-`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`) och CLI-flaggor.
+`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`) och CLI-flaggor.
 
 `docmirror healthcheck` läser konfigurationen (uttrycklig `--config` måste finnas; annars `/config/config.toml` om den finns, annars standardvärden), validerar den, skriver `ok` och avslutar med kod 0. Vid fel loggas orsaken och koden blir 1.
 
@@ -199,7 +230,7 @@ Beslut från `specifikation.md` ("Beslut"), 2026-12-10:
 Beslut 2026-12-10 (efter Steg 0, se `docs/steg0-*.md`):
 
 - **Separata vLLM-versioner:** `granite-vlm` kör `vllm/vllm-openai:v0.35.0` (första release med Granite Docling; v0.33.0 saknar stödet), `svg-worker` kör `v0.33.0` som Unlimited-SVG låser. Två avbilder på cirka 10 GB vardera.
-- **Täthetsroutern (500M):** routern kan inte köras på klientsidan (`docmirror` är `FROM scratch` utan ML, och varken docling-rs-serve eller docling-serve kör den mot extern vLLM). Därför skickas `fine_route=true` för **alla** sidor som standard, via `DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'` i compose och `--trust-request-mm-kwargs` på `granite-vlm`. Konfigurerbart (`vlm.fine_route`, `GRANITE_EXTRA_BODY`). 2B saknar fin väg och får tom extra body.
+- **Täthetsroutern (500M):** routern kan inte köras på klientsidan (`docmirror` är `FROM scratch` utan ML, och varken docling-rs-serve eller docling-serve kör den mot extern vLLM). Därför skickas `fine_route=true` för **alla** sidor som standard, via `DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'` i compose och `--trust-request-mm-kwargs` på `granite-vlm`. Konfigurerbart (`vlm.fine_route`, `GRANITE_FINE_ROUTE`; från WP6 sätts extra body av `docling`s startskript). 2B saknar fin väg och får ingen extra body.
 - **Bilder från docling-rs:** kommer bara som PNG-data-URI:er (`images=embedded`; `referenced` stöds inte). `docmirror` avkodar dem. PNG räknas som "det format Docling levererar"; JPEG i DOCX omkodas av Docling till PNG, vilket accepteras (originalet hämtas inte ur DOCX-zippen).
 - **OCR:** standard `ocr_engine = "tesseract"`, `ocr_lang = "swe"`, eftersom den inbyggda PP-OCR bara stöder `en`/`ch` och tappar svenska diakritiska tecken på isolerade tecken. Sätts både i `config.toml` och som serverstandard (`DOCLING_RS_OCR_ENGINE`/`_LANG`) i compose.
 - **GPU-minne:** `--gpu-memory-utilization` 0,30 (`granite-vlm`) och 0,55 (`svg-worker`) är **preliminära** och ska verifieras på GPU-maskin (Steg 0 punkt 2).
@@ -234,7 +265,7 @@ Implementationsval i WP4 (2026-12-10):
 - **Dedup under samtidig körning:** `AssetLookup::remember` returnerar det gällande assetet för en bild-SHA; förlorar en uppgift kapplöpningen tar den bort sin egen fil och länkar till vinnarens. Ett återanvänt asset vars fil saknas skrivs om på samma sökväg.
 - **Inkrementellt:** storlek + mtime (sekundupplösning, RFC 3339) är snabb väg. Vid avvikelse jämförs SHA-256; är innehållet oförändrat uppdateras bara `source_mtime`/`source_size` i `doc`-posten (frontmatter i `.md` behåller den gamla mtime), så att nästa körning tar snabba vägen. Dokument med status `failed` försöks alltid igen; `unsupported` gör det inte.
 - **Platshållaren i `cli::default_services`:** native och VLM var `UnsupportedConverter` med orsaken `docling-klient saknas (WP5)`. Löst i WP5 med en allmän omkonverteringsregel (se nedan), inte med strängjämförelse.
-- **Omroutning:** en PDF med färre än 50 icke-blanka tecken per sida på native-vägen går om till VLM när VLM är påslagen; misslyckas VLM behålls native-resultatet med status `partial`. Utan VLM gäller native med OCR (Tesseract `swe`).
+- **Omroutning (ändrad i WP6: bara textlagret räknas):** en PDF med färre än 50 icke-blanka tecken per sida på native-vägen går om till VLM när VLM är påslagen; misslyckas VLM behålls native-resultatet med status `partial`. Utan VLM gäller native med OCR (Tesseract `swe`).
 - **Borttagning:** undantagna källor (`exclude`, markörfil) tas alltid bort: `doc`-post först (journal), sedan `.md` och tomma speglade kataloger, och assets som bara de använde. `--prune` tar bort försvunna källor och alla assets utan referenser. Asset-poster vars fil saknas och som inte refereras tas alltid bort. En `.md` utan post tas bort med `--prune` eller om den hör till en undantagen sökväg; annars skrivs den över om den är ett planerat mål.
 - **Källraden** har länkmålet inom `<…>` (`[namn](<url>)`), så att reserven `source_path` med mellanslag också blir en giltig länk; `<`/`>` i den kodas. Länktexten escapar bara `\ [ ]` så att filnamnet förblir sökbart. Saknade antal utelämnas; `1 sida`/`1 bild` i singular.
 - **Bilder som inte lagras** skrivs som `<!-- docmirror:image-skipped <orsak> -->` eller `<!-- docmirror:image-failed <orsak> -->`, följt av bildtext och OCR-text som vanliga rader (utan `image-text`-block, som kräver ett id). Ett misslyckat bildsteg ger dokumentstatus `partial`.
@@ -260,9 +291,23 @@ Implementationsval i WP5 (2026-12-10):
 - **Compose:** `docling` har även profilen `dev` så att `itest` kan bero på den. `itest` ligger på `backend` (för `docling`) och `default` (crates.io); `backend` förblir internt.
 - **Resultat mot korpusen (CPU, native, Tesseract `swe`, ingen VLM/SVG):** alla 25 frågor i `questions.jsonl` hittas med rätt läge (text 12/12, table 5/5, image-text 4/4, ocr 4/4), även `q23` (TIFF sida 2) tack vare uppdelningen. Andra körningen konverterar 0 filer.
 
+Implementationsval i WP6 (2026-12-10):
+
+- **Modellval:** `--model 500m|2b` / `vlm.model` / `DOCMIRROR_VLM_MODEL`. I compose följer allt `GRANITE_MODEL=500m|2b` (ersätter de tidigare `GRANITE_MODEL=<repo>`, `GRANITE_REVISION`, `GRANITE_EXTRA_BODY`). `granite-vlm` startas av ett `sh -c`-skript som väljer repo, låst revision och flaggor: 500m får `--gpu-memory-utilization` (`GRANITE_GPU_MEMORY_UTILIZATION`, standard 0,30) och `--trust-request-mm-kwargs`; 2b får ingen av dem (som modellkortet), utom `--gpu-memory-utilization` när variabeln är satt. `--served-model-name` = repo-id:t. `docling` startas också via skript: `DOCLING_RS_VLM_MODEL` = repo-id:t, och `DOCLING_RS_VLM_EXTRA_BODY` (fine_route) bara för 500m med `GRANITE_FINE_ROUTE=true`. Skriptet för `granite-vlm` är provkört med en låtsas-`vllm` för 500m/2b/ogiltigt värde, inte på GPU.
+- **`vlm_model` per anrop:** `docmirror` skickar `vlm_model=<repo-id>` med `pipeline=vlm` (backend `rs`). **Verifierat** mot docling-rs-serve 2.100.1: fungerar utan `--allow-url-fetch` (bara `vlm_endpoint` kräver det) och har företräde framför `DOCLING_RS_VLM_MODEL`. `py` skickar det inte (serverns preset väljer modell).
+- **Modellkontroll (fail fast):** med VLM påslagen gör VLM-konverterarens `preflight` `GET {vlm.url}/models` (`clients::openai`, med omförsök enligt `[http]`), före första skrivningen. Saknas repo-id:t för `--model` avbryts körningen med kod 1 och ett meddelande som säger vilken modell som serveras och att `--model` och `GRANITE_MODEL` ska stämma. Precis som kontrollen av Docling körs den bara när någon fil ska konverteras. `versions` får `vlm_model` och `vlm_model_revision` (den låsta revisionen ur `VlmModel`; vLLM:s `/v1/models` visar ingen revision) för dokument som gick VLM-vägen.
+- **Routing (ersätter WP4-regeln):** en PDF räknas som skannad när **textlagret** har färre än `vlm.min_chars_per_page` icke-blanka tecken per sida. Text på sidor som Docling OCR:ade (`confidence.pages[n].ocr_score` satt, det vill säga sidan saknade textlager) räknas inte. Skälet: native-vägen gör alltid OCR med Tesseract, så den gamla regeln skickade aldrig en skannad PDF till VLM. Med VLM påslagen går `skannat-avtal.pdf` till VLM; med `--no-vlm` behålls native-resultatet med OCR.
+- **Fristående bilder går alltid native med OCR** (avvikelse från specens "bilder som innehåller text via VLM"): Tesseract `swe` är verifierad på svenska, Granite Docling V2 saknar svenska i modellkortet, och bildflödet behöver ändå bildens egna byte. Kan prövas igen efter utvärderingen på GPU.
+- **VLM-fel:** bara ett VLM-resultat med status `ok`/`partial` ersätter native-resultatet. När alla sidor misslyckas i VLM-anropet (t.ex. 404 "model does not exist" från vLLM) svarar docling-rs **422** (`parse error: vlm: … (all N pages failed)`), vilket annars hade blivit `unsupported`. Både det och fel/`failed` ger native-resultatet med status `partial` och orsaken `VLM-vägen misslyckades: …`.
+- **`mock-openai`** (ny crate i workspacen, lib + bin): handskriven HTTP/1.1 på tokio (`net`, `io-util`) och `serde_json`, **inga nya externa crates** (hyper/axum behövs inte för en mock: Content-Length/chunked in, `Connection: close` ut, SSE för `stream: true`). Den svarar som vLLM med `GET /v1/models`, `POST /v1/chat/completions` (404 vid fel `model`), `/health` och `/healthz`. Granite-läget ger DocLang med `VLM-MOCK` och svensk text; svg-läget ger `ok`/`broken`/`huge`/`first-broken-then-ok` (trasig första gången per bild, alltså per hash av bild-URL:en). Hälsokontrollen är underkommandot `mock-openai healthcheck` (`FROM scratch`). Mocken är dev-beroende i `docmirror`, så att testerna kan köra den in-process.
+- **Profilen `mock`:** `docling` (samma tjänst, även profilen `mock`), `mock-granite`/`mock-svg` med nätverksalias `granite-vlm`/`svg-worker` (inga ändrade URL:er i konfigurationen), `docmirror-mock` (VLM och SVG påslagna) och `itest-mock`. SVG-vägen används inte förrän i WP7; `mock-svg` startas redan nu.
+- **Testhjälp:** frågekontrollen ligger i `crates/docmirror/tests/common/mod.rs` och används av `docling_live_corpus_questions` och det nya `questions_from_env` (e2e mot ett befintligt `DST`; WP8 formaliserar den).
+- **Resultat:** profilen `mock` på korpusen: bara `avtal/skannat-avtal.pdf` gick VLM (`route: vlm`, `VLM-MOCK`-text, `vlm_model`/`vlm_model_revision` i frontmatter); invarianterna håller; frågorna 23/25, där de enda missarna är q06/q07 (den skannade PDF:ens text har ersatts av mocken). Andra körningen konverterar 0 filer. Profilen `cpu` är oförändrad med 25/25 och 0 vid andra körningen. Docling skickade `prompt <doclang>`, `skip_special_tokens:false`, `temperature 0`, `max_tokens 8192` och `mm_processor_kwargs {"fine_route":true}` till mocken.
+
 Öppna frågor:
 
 - transformers-version i `vllm/vllm-openai:v0.35.0` (kräver ≥ 5.23.0 för Granite Docling V2); kontrolleras på GPU-maskin.
+- WP6, bara på GPU: `gpu_live_granite`, att `granite-vlm` startar med skriptet (500m och 2b, offline med låst revision), `--gpu-memory-utilization` för 500m och 2b tillsammans med `svg-worker`, att vLLM v0.35.0 godtar `mm_processor_kwargs.fine_route` från docling, VLM-tider per sida och svensk kvalitet på `skannat-avtal.pdf`.
 - Svensk kvalitet i Granite Docling V2 (svenska saknas i modellkortets språklista).
 - Om `ocr_lang = "swe+eng"` fungerar i docling-rs (bara `swe` är verifierat).
 - `py`-backenden är testad mot mock och compat-fixturen, inte mot en körande `docling-serve` (profilen `docling-py`); särskilt `ocr_lang` (Tesseract-kod `swe` mot BCP-47 `sv`) och VLM-preset behöver verifieras.

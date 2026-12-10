@@ -84,6 +84,9 @@ pub struct ConvertedDocument {
     pub blocks: Vec<Block>,
     /// Verktygs- och modellversioner, t.ex. `docling` → `2.100.1`.
     pub versions: BTreeMap<String, String>,
+    /// Sidor utan textlager som konverteraren OCR:ade (Docling: `ocr_score` satt).
+    /// Text på de sidorna räknas inte som textlager vid omroutning till VLM.
+    pub ocr_pages: Vec<u32>,
 }
 
 impl ConvertedDocument {
@@ -99,6 +102,7 @@ impl ConvertedDocument {
             title: None,
             blocks: Vec::new(),
             versions: BTreeMap::new(),
+            ocr_pages: Vec::new(),
         }
     }
 

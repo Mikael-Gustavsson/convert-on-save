@@ -376,3 +376,25 @@ fn data_uri_and_base64() {
     assert!(decode_data_uri("data:image/png,raw").is_none());
     assert!(decode_data_uri("https://x/y.png").is_none());
 }
+
+#[test]
+fn fr07_ocr_pages_from_confidence() {
+    // Skannad PDF: båda sidorna OCR:ades (ocr_score satt).
+    assert_eq!(
+        map("corpus/skannat-avtal.json", "pdf").ocr_pages,
+        vec![1, 2]
+    );
+    // PDF med textlager: ingen sida OCR:ades.
+    assert!(
+        map("corpus/avtal-leverantor.json", "pdf")
+            .ocr_pages
+            .is_empty()
+    );
+    assert!(
+        map("pdf-with-images.classified.json", "pdf")
+            .ocr_pages
+            .is_empty()
+    );
+    // DOCX saknar konfidens per sida.
+    assert!(map("docx-with-image.json", "docx").ocr_pages.is_empty());
+}

@@ -85,6 +85,14 @@ pub enum VlmModel {
 }
 
 impl VlmModel {
+    /// Namnet i konfiguration, CLI och `GRANITE_MODEL`: `500m` eller `2b`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::M500 => "500m",
+            Self::B2 => "2b",
+        }
+    }
+
     /// Hugging Face-repo-id (också `--served-model-name` i `granite-vlm`).
     pub fn repo_id(self) -> &'static str {
         match self {
@@ -327,8 +335,8 @@ pub struct VlmConfig {
     /// `500m` eller `2b`.
     pub model: VlmModel,
     /// Skicka `fine_route=true` för alla sidor (bara 500M). Täthetsroutern kan inte
-    /// köras på klientsidan; värdet sätts i praktiken via `DOCLING_RS_VLM_EXTRA_BODY`
-    /// i `compose.yaml` och ska stämma med den.
+    /// köras på klientsidan; värdet sätts i praktiken av `docling`
+    /// (`GRANITE_FINE_ROUTE` i `compose.yaml`) och ska stämma med det.
     pub fine_route: bool,
     /// Temperatur (Docling skickar 0 för Granite Docling V2).
     pub temperature: f64,
@@ -340,8 +348,8 @@ pub struct VlmConfig {
     pub timeout_secs: u64,
     /// Högst så här många samtidiga anrop.
     pub max_concurrency: usize,
-    /// Färre icke-blanka tecken per sida än så här på native-vägen räknas som skannat
-    /// (omroutning till VLM).
+    /// Färre icke-blanka tecken per sida i textlagret (OCR-text räknas inte) än så här
+    /// räknas som skannat (omroutning till VLM).
     pub min_chars_per_page: usize,
 }
 

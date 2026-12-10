@@ -387,6 +387,7 @@ impl Converter for MockConverter {
                 title: Some(name),
                 blocks,
                 versions: BTreeMap::from([("mock".to_owned(), "1".to_owned())]),
+                ocr_pages: Vec::new(),
             })
         })
     }

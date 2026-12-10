@@ -7,16 +7,19 @@
 //! ```
 //!
 //! Korpusen konverteras med hela pipelinen (`cli::default_services`, utan VLM och SVG),
-//! och varje fråga i `tests/fixtures/questions.jsonl` kontrolleras: alla sökord ska stå
-//! på samma rad i förväntad `.md`, och närmaste `docmirror:loc`-markör ovanför raden
-//! ska vara det förväntade läget (ingen markör när `expected_loc` är `null`).
+//! och varje fråga i `tests/fixtures/questions.jsonl` kontrolleras ([`common`]): alla
+//! sökord ska stå på samma rad i förväntad `.md`, och närmaste `docmirror:loc`-markör
+//! ovanför raden ska vara det förväntade läget (ingen markör när `expected_loc` är
+//! `null`).
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::{check_questions, copy_dir, fixtures};
 use docmirror::cli::default_services;
 use docmirror::clients::docling::{ConvertRequest, DoclingClient, DoclingError};
 use docmirror::config::Config;
@@ -29,10 +32,6 @@ fn docling_url() -> String {
     std::env::var("DOCLING_URL").unwrap_or_else(|_| "http://docling:5001".to_owned())
 }
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures")
-}
-
 fn config(state: &Path) -> Config {
     let mut c = Config {
         state_dir: state.to_path_buf(),
@@ -43,68 +42,6 @@ fn config(state: &Path) -> Config {
     c.vlm.enabled = false;
     c.svg.enabled = false;
     c
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for e in fs::read_dir(from).unwrap() {
-        let e = e.unwrap();
-        let target = to.join(e.file_name());
-        if e.file_type().unwrap().is_dir() {
-            copy_dir(&e.path(), &target);
-        } else {
-            fs::copy(e.path(), target).unwrap();
-        }
-    }
-}
-
-/// Lägesmarkörens innehåll för `expected_loc`, t.ex. `page=3`; `None` för `null`.
-fn expected_marker(loc: &serde_json::Value) -> Option<String> {
-    let obj = loc.as_object()?;
-    let (k, v) = obj.iter().next()?;
-    Some(match v {
-        serde_json::Value::String(s) => format!("{k}=\"{s}\""),
-        other => format!("{k}={other}"),
-    })
-}
-
-/// Resultatet för en fråga: `Ok(())` eller orsaken till missen.
-fn check_question(dst: &Path, q: &serde_json::Value) -> Result<(), String> {
-    let source = q["expected_source"].as_str().unwrap();
-    let keywords: Vec<&str> = q["keywords"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|k| k.as_str().unwrap())
-        .collect();
-    let md = fs::read_to_string(dst.join(format!("{source}.md")))
-        .map_err(|e| format!("no .md for {source}: {e}"))?;
-    let mut marker: Option<String> = None;
-    let mut first_hit = None;
-    for line in md.lines() {
-        if let Some(m) = line
-            .strip_prefix("<!-- docmirror:loc ")
-            .and_then(|l| l.strip_suffix(" -->"))
-        {
-            marker = Some(m.to_owned());
-            continue;
-        }
-        if line.contains(keywords[0]) {
-            first_hit.get_or_insert((line.to_owned(), marker.clone()));
-            if keywords.iter().all(|k| line.contains(k)) {
-                let expected = expected_marker(&q["expected_loc"]);
-                return if marker == expected {
-                    Ok(())
-                } else {
-                    Err(format!("location {marker:?}, expected {expected:?}"))
-                };
-            }
-        }
-    }
-    Err(match first_hit {
-        Some((line, _)) => format!("not all keywords {keywords:?} on one line: {line:?}"),
-        None => format!("keyword {:?} not found", keywords[0]),
-    })
 }
 
 #[tokio::test]
@@ -144,26 +81,9 @@ fn docling_live_corpus_questions() {
         panic!("invariants: {e:?}");
     }
 
-    let questions = fs::read_to_string(fixtures().join("questions.jsonl")).unwrap();
-    let mut per_via: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    let mut misses = Vec::new();
-    for line in questions.lines().filter(|l| !l.trim().is_empty()) {
-        let q: serde_json::Value = serde_json::from_str(line).unwrap();
-        let via = q["via"].as_str().unwrap().to_owned();
-        let entry = per_via.entry(via).or_default();
-        entry.1 += 1;
-        match check_question(&dst, &q) {
-            Ok(()) => entry.0 += 1,
-            Err(why) => misses.push(format!("{}: {why}", q["id"].as_str().unwrap())),
-        }
-    }
-    for (via, (hit, total)) in &per_via {
-        eprintln!("{via}: {hit}/{total}");
-    }
-    for m in &misses {
-        eprintln!("MISS {m}");
-    }
-    assert!(misses.is_empty(), "{misses:#?}");
+    let report = check_questions(&dst);
+    report.print();
+    assert!(report.misses.is_empty(), "{:#?}", report.misses);
 
     // Andra körningen konverterar ingenting.
     let again = pipeline::run_blocking(&opts, &cfg, &services).unwrap();
@@ -179,4 +99,32 @@ fn check_dst_from_env() {
     if let Err(e) = invariants::check(&dst) {
         panic!("invariants violated:\n{}", e.join("\n"));
     }
+}
+
+/// Invarianter **och** alla frågor i `questions.jsonl` mot ett befintligt `DST` (e2e
+/// med runtime-avbilden): `DOCMIRROR_CHECK_DST=/e2e cargo test --test docling_live --
+/// --ignored questions_from_env --nocapture`. Med `DOCMIRROR_EXPECT_MISSES=q07,q08`
+/// godtas just de missarna (t.ex. skannat innehåll som mock-VLM:en ersatt).
+#[test]
+#[ignore = "requires DOCMIRROR_CHECK_DST"]
+fn questions_from_env() {
+    let dst = PathBuf::from(std::env::var("DOCMIRROR_CHECK_DST").unwrap());
+    if let Err(e) = invariants::check(&dst) {
+        panic!("invariants violated:\n{}", e.join("\n"));
+    }
+    let report = check_questions(&dst);
+    report.print();
+    let allowed: Vec<String> = std::env::var("DOCMIRROR_EXPECT_MISSES")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let unexpected: Vec<&String> = report
+        .misses
+        .iter()
+        .filter(|m| !allowed.iter().any(|id| m.starts_with(&format!("{id} "))))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:#?}");
 }

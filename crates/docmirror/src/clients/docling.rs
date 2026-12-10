@@ -8,8 +8,11 @@
 //! **Anrop (`rs`):** multipart-delen `file` med ett ASCII-namn som behåller ändelsen
 //! (`input.pdf`; Docling väljer format på ändelsen), samt `to=json`, `images=embedded`,
 //! `do_picture_classification`, `do_picture_ocr`, `ocr_engine`, `ocr_lang`,
-//! `document_timeout` och `pipeline=vlm` på VLM-vägen (VLM-endpointen är låst på
-//! serversidan i `compose.yaml`).
+//! `document_timeout` och på VLM-vägen `pipeline=vlm` + `vlm_model` (repo-id:t för
+//! `--model`). VLM-endpointen är låst på serversidan i `compose.yaml`
+//! (`DOCLING_RS_VLM_ENDPOINT`); `vlm_model` per anrop kräver inte `--allow-url-fetch`
+//! (det gör bara `vlm_endpoint`). Före första VLM-anropet kontrollerar [`VlmCheck`]
+//! att `granite-vlm` serverar just den modellen.
 //!
 //! **Anrop (`py`):** multipart-delen `files`, `to_formats=json`,
 //! `image_export_mode=embedded`, `do_ocr=true`, `ocr_engine`, `ocr_lang`,
@@ -45,7 +48,8 @@ use thiserror::Error;
 use self::mapper::MapOptions;
 use self::schema::{ConvertDocumentResponse, DoclingDocument, ErrorBody};
 use crate::clients::http::{HttpError, HttpService, error_chain};
-use crate::config::{Config, DoclingBackend};
+use crate::clients::openai::{self, ModelCheckError};
+use crate::config::{Config, DoclingBackend, VlmModel};
 use crate::converters::{BoxFuture, ConvertError, ConvertOptions, Converter, SourceFile};
 use crate::model::{
     Block, ConvertedDocument, Counts, DocStatus, ImageBlock, ImageData, Location, Route,
@@ -74,6 +78,8 @@ pub struct ConvertRequest {
     pub extension: String,
     /// VLM-vägen (`pipeline=vlm`).
     pub vlm: bool,
+    /// Granite-modellen (`vlm_model`, repo-id:t) på VLM-vägen.
+    pub vlm_model: Option<String>,
     /// OCR-motor.
     pub ocr_engine: String,
     /// OCR-språk.
@@ -91,6 +97,7 @@ impl ConvertRequest {
             bytes,
             extension: extension.to_owned(),
             vlm: opts.route == Route::Vlm,
+            vlm_model: (opts.route == Route::Vlm).then(|| opts.model.repo_id().to_owned()),
             ocr_engine: opts.ocr_engine.clone(),
             ocr_lang: opts.ocr_lang.clone(),
             picture_ocr: opts.picture_ocr,
@@ -241,6 +248,9 @@ impl DoclingClient {
                     .text("document_timeout", timeout.clone());
                 if req.vlm {
                     form = form.text("pipeline", "vlm");
+                    if let Some(model) = &req.vlm_model {
+                        form = form.text("vlm_model", model.clone());
+                    }
                 }
                 c.post(&url).multipart(form)
             })
@@ -398,12 +408,48 @@ pub fn extension_for(filetype: &str) -> &str {
     }
 }
 
+/// Kontroll av `granite-vlm` före VLM-vägen: `GET {vlm.url}/models` ska lista
+/// repo-id:t för `vlm.model` (`--model`), annars avbryts körningen innan något skrivs.
+#[derive(Debug, Clone)]
+pub struct VlmCheck {
+    http: HttpService,
+    url: String,
+    model: VlmModel,
+}
+
+impl VlmCheck {
+    /// Kontroll ur konfigurationen (`vlm.url`, `vlm.model`, `[http]`).
+    pub fn from_config(config: &Config) -> Result<Self, HttpError> {
+        let http = HttpService::new("granite-vlm", &config.http, Duration::from_secs(10), 1)?;
+        Ok(Self::new(http, &config.vlm.url, config.vlm.model))
+    }
+
+    /// Kontroll med given HTTP-tjänst.
+    pub fn new(http: HttpService, url: &str, model: VlmModel) -> Self {
+        Self {
+            http,
+            url: url.to_owned(),
+            model,
+        }
+    }
+
+    /// Kör kontrollen.
+    pub async fn run(&self) -> Result<(), ModelCheckError> {
+        let hint = format!(
+            " (--model {m}). Run docmirror with the --model that matches GRANITE_MODEL, or restart granite-vlm and docling with GRANITE_MODEL={m}",
+            m = self.model.as_str()
+        );
+        openai::check_served_model(&self.http, &self.url, self.model.repo_id(), &hint).await
+    }
+}
+
 /// Konverterare som använder Docling, för native- eller VLM-vägen.
 #[derive(Debug, Clone)]
 pub struct DoclingConverter {
     client: Arc<DoclingClient>,
     name: String,
     map: MapOptions,
+    vlm_check: Option<VlmCheck>,
 }
 
 impl DoclingConverter {
@@ -415,13 +461,33 @@ impl DoclingConverter {
             client.backend_name(),
             if route == Route::Vlm { "-vlm" } else { "" }
         );
-        Self { client, name, map }
+        Self {
+            client,
+            name,
+            map,
+            vlm_check: None,
+        }
     }
 
-    fn versions(&self, doc: &DoclingDocument) -> BTreeMap<String, String> {
+    /// Lägger till kontrollen av `granite-vlm` i [`Converter::preflight`] (VLM-vägen).
+    pub fn with_vlm_check(mut self, check: VlmCheck) -> Self {
+        self.vlm_check = Some(check);
+        self
+    }
+
+    /// Versioner: DoclingDocument-schemat och, på VLM-vägen, Granite-modellen med
+    /// låst revision (`vlm_model`, `vlm_model_revision`).
+    fn versions(&self, doc: &DoclingDocument, opts: &ConvertOptions) -> BTreeMap<String, String> {
         let mut v = BTreeMap::new();
         if !doc.version.is_empty() {
             v.insert("docling_document".to_owned(), doc.version.clone());
+        }
+        if opts.route == Route::Vlm {
+            v.insert("vlm_model".to_owned(), opts.model.repo_id().to_owned());
+            v.insert(
+                "vlm_model_revision".to_owned(),
+                opts.model.revision().to_owned(),
+            );
         }
         v
     }
@@ -454,7 +520,8 @@ impl DoclingConverter {
             counts: mapped.counts,
             title: mapped.title,
             blocks: mapped.blocks,
-            versions: self.versions(&resp.document),
+            versions: self.versions(&resp.document, opts),
+            ocr_pages: mapped.ocr_pages,
         })
     }
 
@@ -601,7 +668,14 @@ impl Converter for DoclingConverter {
                     "Docling ({}) is not reachable or not ready: {e}. Start it first, e.g. `docker compose --profile cpu up -d docling`.",
                     self.client.backend_name()
                 )
-            })
+            })?;
+            if let Some(check) = &self.vlm_check {
+                check
+                    .run()
+                    .await
+                    .map_err(|e| format!("VLM model check failed: {e}"))?;
+            }
+            Ok(())
         })
     }
 

@@ -13,13 +13,22 @@
 //! Arkiv blir `unsupported` trots att docling-rs packar upp zip, eftersom en `.md` per
 //! källfil då inte går att upprätthålla (se `tests/fixtures/README.md`).
 //!
-//! **Omroutning ([`refine_route`])** efter native-konvertering: en PDF (eller annan
-//! sidbaserad källa) med färre icke-blanka tecken per sida än `vlm.min_chars_per_page`
-//! (standard 50; bildtext räknas inte) räknas som skannad. Policy: skannad → VLM om
-//! VLM-vägen är påslagen (`vlm.enabled`, inte `--no-vlm`), annars behålls
-//! native-resultatet, som redan är gjort med OCR (Tesseract, `swe`).
+//! **Omroutning ([`refine_route`])** efter native-konvertering (WP6): en PDF räknas som
+//! skannad (textfattig) när dess **textlager** har färre icke-blanka tecken per sida än
+//! `vlm.min_chars_per_page` (standard 50). Text på sidor som Docling OCR:ade (sidan
+//! saknade textlager; `confidence.pages[n].ocr_score` satt, se
+//! [`ConvertedDocument::ocr_pages`]) och bildtext räknas inte som textlager. Policy:
+//! skannad → VLM om VLM-vägen är påslagen (`vlm.enabled`, inte `--no-vlm`), annars
+//! behålls native-resultatet, som redan är gjort med OCR (Tesseract, `swe`). Misslyckas
+//! VLM behåller `pipeline` native-resultatet med status `partial`.
+//!
+//! **Fristående bilder** (PNG, JPEG, TIFF …) går alltid native med OCR, också när VLM
+//! är påslagen (beslut WP6): Tesseract `swe` är verifierad på svenska, medan Granite
+//! Docling V2 saknar svenska i modellkortet, och bildflödet behöver ändå bildens egna
+//! byte. Avvikelsen från specifikationen ("bilder som innehåller text via VLM") står i
+//! AGENTS.md.
 
-use crate::model::{Block, ConvertedDocument, Route};
+use crate::model::{Block, ConvertedDocument, Location, Route};
 
 /// Resultatet av första routningen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,15 +156,22 @@ pub fn refine_route(native: &ConvertedDocument, policy: &RoutePolicy) -> Option<
         return None;
     }
     let pages = native.counts.pages.unwrap_or(1).max(1) as usize;
-    (text_chars(native) < policy.min_chars_per_page * pages).then_some(Route::Vlm)
+    (text_layer_chars(native) < policy.min_chars_per_page * pages).then_some(Route::Vlm)
 }
 
-/// Antal icke-blanka tecken i dokumentets textblock (inte bildtext).
-fn text_chars(doc: &ConvertedDocument) -> usize {
+/// Antal icke-blanka tecken i textlagret: textblock (inte bildtext) som inte ligger på
+/// en OCR:ad sida. Ett block hör till sidan i närmaste `page=`-markör ovanför.
+fn text_layer_chars(doc: &ConvertedDocument) -> usize {
     let count = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let mut page: Option<u32> = None;
     doc.blocks
         .iter()
         .map(|b| match b {
+            Block::Loc(Location::Page(n)) => {
+                page = Some(*n);
+                0
+            }
+            _ if page.is_some_and(|p| doc.ocr_pages.contains(&p)) => 0,
             Block::Heading { text, .. } => count(text),
             Block::Paragraph(t) | Block::Code(t) => count(t),
             Block::List { items, .. } => items.iter().map(|i| count(i)).sum(),
@@ -245,5 +261,61 @@ mod tests {
         let mut docx = pdf("", 1);
         docx.filetype = "docx".into();
         assert_eq!(refine_route(&docx, &policy), None);
+    }
+
+    /// Två sidor med `page=`-markörer och mycket text per sida.
+    fn two_page_pdf(ocr_pages: Vec<u32>) -> ConvertedDocument {
+        let mut d = pdf("", 2);
+        d.blocks = vec![
+            Block::Loc(Location::Page(1)),
+            Block::Paragraph(
+                "TILLÄGGSAVTAL NR 7 gäller lokalen på Storgatan 12 i Skellefteå".into(),
+            ),
+            Block::Loc(Location::Page(2)),
+            Block::Paragraph(
+                "Totalt 24 nycklar har lämnats ut till Björn Säterberg i Sundsvall".into(),
+            ),
+        ];
+        d.ocr_pages = ocr_pages;
+        d
+    }
+
+    #[test]
+    fn fr07_ocr_text_does_not_count_as_text_layer() {
+        let policy = RoutePolicy::default();
+        // Textlager på båda sidorna: native.
+        assert_eq!(refine_route(&two_page_pdf(vec![]), &policy), None);
+        // Båda sidorna OCR:ade (skannat, mycket OCR-text): VLM.
+        assert_eq!(
+            refine_route(&two_page_pdf(vec![1, 2]), &policy),
+            Some(Route::Vlm)
+        );
+        // En av två sidor skannad: textlagret räcker inte för två sidor (< 100 tecken).
+        assert_eq!(
+            refine_route(&two_page_pdf(vec![2]), &policy),
+            Some(Route::Vlm)
+        );
+        let lenient = RoutePolicy {
+            min_chars_per_page: 20,
+            ..policy
+        };
+        assert_eq!(refine_route(&two_page_pdf(vec![2]), &lenient), None);
+        // Utan VLM behålls native med OCR.
+        let no_vlm = RoutePolicy {
+            vlm_enabled: false,
+            ..policy
+        };
+        assert_eq!(refine_route(&two_page_pdf(vec![1, 2]), &no_vlm), None);
+    }
+
+    #[test]
+    fn fr07_standalone_images_stay_native() {
+        let mut png = two_page_pdf(vec![1, 2]);
+        png.filetype = "png".into();
+        assert_eq!(refine_route(&png, &RoutePolicy::default()), None);
+        assert_eq!(
+            route_for("bilder/skannad-sida.tiff", b"").route,
+            Route::Native
+        );
     }
 }

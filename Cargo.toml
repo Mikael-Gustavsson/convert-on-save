@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/docmirror"]
+members = ["crates/docmirror", "crates/mock-openai"]
 resolver = "3"
 
 [workspace.package]
@@ -38,6 +38,8 @@ wiremock = "0.6"
 globset = { version = "0.4", default-features = false }
 # Bara i tester: tolkning av frontmatter.
 yaml-rust2 = "0.10"
+# Bara i tester och profilen mock: OpenAI-kompatibel mock (egen crate i workspace).
+mock-openai = { path = "crates/mock-openai" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
