@@ -9,6 +9,7 @@ pub mod clients;
 pub mod config;
 pub mod crawler;
 pub mod evaluate;
+pub mod fsio;
 pub mod images;
 pub mod index;
 pub mod paths;

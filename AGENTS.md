@@ -29,8 +29,9 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 |---|---|---|
 | `cli` | `clap`-gränssnitt: `convert`, `evaluate`, `healthcheck` | 1 |
 | `config` | Typad konfiguration (TOML + standardvärden + överstyrning från miljö/CLI), validering | 1 |
-| `paths` | NFC, kollisioner (`~<6 tecken>`), reserverade namn, `SRC` som sökväg/`file://` | 3 |
+| `paths` | NFC, kollisioner (`~<6 tecken>`), reserverade namn, `SRC` som sökväg/`file://`, relativa länkar, `source_url` | 3 |
 | `index` | `_index.jsonl`, journal, avstämning, ID-generering | 3 |
+| `fsio` | Atomisk skrivning (temporärfil + `fsync` + `rename`), städning av temporärfiler, SHA-256 | 3 |
 | `crawler` | Rekursiv crawl, dolda filer, temp-filer, `exclude`, `.docmirror-ignore` | 4 |
 | `router` | native / VLM / unsupported | 4, 6 |
 | `writer` | Atomisk skrivning, frontmatter, källrad, markörer, bildtextblock, relativa länkar | 4, 5 |
@@ -197,6 +198,18 @@ Implementationsval i WP1:
 - **`svg.retry_temperature = 0.3`**: det enda omförsöket görs med högre temperatur, eftersom temperatur 0 ger samma svar igen.
 - **`--force-svg` tillsammans med avstängd SVG** ger fel vid körning (inte i `clap`), eftersom `DOCMIRROR_NO_SVG=false` annars räknas som angiven.
 - **Licenser i runtime-avbilden:** `LICENSE` och en genererad lista över tredjepartscrates med licens (`/licenses/THIRD-PARTY-CRATES.txt`, från `cargo tree`). Fullständiga licenstexter (t.ex. `cargo-about`) tas upp i WP9.
+
+
+Implementationsval i WP3 (2026-12-10):
+
+- **Nya crates:** `unicode-normalization` (NFC), `getrandom` 0.4 (CSPRNG för id:n och temporärfilnamn; samma version som `tempfile` drar in), `sha2` 0.11 (`md_sha256` vid avstämning, senare källfiler och bilder), `serde_json` (JSONL). `tempfile` bara som dev-beroende. Ingen `url`/`percent-encoding`: kodningen är ett tjugotal rader och reglerna nedan är egna.
+- **Ny modul `fsio`:** atomisk skrivning (`.docmirror-tmp-<16 hex>` i målkatalogen, `fsync`, `rename`, `fsync` av katalogen), städning av temporärfiler, SHA-256. Används av `index` nu och `writer` i WP4.
+- **Sorteringsordning i `_index.jsonl`:** `meta`, `doc`, `asset` (som i specens exempel), inte alfabetisk typordning; inom typ på `key`. Fältet `type` står först på varje rad (serde internt taggad).
+- **Id-kodning:** 128 bitar kodas från mest signifikanta biten med två nollbitar utfyllnad **sist**, så att första tecknet (shard) är jämnt fördelat över 32 tecken. Genererade id:n slutar därför på `0 4 8 c g m r w`; tolkningen godtar alla alfabetstecken.
+- **Kollisioner:** jämförelsenyckel = NFC och, med `case_insensitive_target`, Unicode `to_lowercase`. Den första i bytevis sorterad ordning behåller namnet; suffix delas ut i ett andra pass så att ett suffixnamn aldrig tar en senare fils oförändrade namn. Även fil mot katalog räknas (källfilen `a` mot katalogen `a.md/`). Kolliderande dokument får fältet `collides_with` (källsökvägen som behöll namnet) i `doc`-posten. Reserverade namn i `SRC`-roten jämförs på samma sätt (`_Assets` avbryter när `case_insensitive_target = true`).
+- **Länkkodning:** relativa asset-länkar procentkodar mellanslag, `()<>[]%#?\"'` och styrtecken men lämnar å/ä/ö som UTF-8 (läsbart, renderare klarar det). `source_url` kodar all icke-ASCII som UTF-8-byte (`%C3%B6`) och används exakt som på disk (ingen NFC); redan kodade `%XX` i basen lämnas.
+- **Journal:** `fsync` per `append`/`append_batch` (en batch per dokument rekommenderas). Operationer valideras mot minnesbilden innan de journalförs. Återuppspelning är idempotent ("senaste vinner"), eftersom ett avbrott mellan snapshot och trunkering spelar upp journalen ovanpå en snapshot som redan har ändringarna. En otolkbar sista rad ignoreras med varning och tas bort när journalen öppnas; en otolkbar rad mitt i är ett fel.
+- **Avstämning** är uppdelad i `plan` (läser) och `apply` (tar bort temporärfiler, asset-filer utan post och tomma shard-kataloger). Dokument med saknad/ändrad `.md` eller saknat asset, `.md` utan post, assets utan referenser och främmande filer rapporteras till anroparen (WP4) och tas inte bort här.
 
 Öppna frågor:
 
