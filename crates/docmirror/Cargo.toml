@@ -35,6 +35,7 @@ tiff.workspace = true
 png.workspace = true
 image.workspace = true
 quick-xml.workspace = true
+resvg.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

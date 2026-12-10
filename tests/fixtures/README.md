@@ -66,7 +66,7 @@ En JSON-post per rad:
  "expected_source": "avtal/Avtal 2024 – leverantör.pdf", "expected_loc": {"page": 3}, "via": "table"}
 ```
 
-- `keywords`: bokstavliga strängar (skiftlägeskänsliga) som ska finnas i träffen. `keywords[0]` förekommer bara i den förväntade källan.
+- `keywords`: bokstavliga strängar som ska stå på samma rad i träffen. `docmirror evaluate` (och testerna) matchar dem skiftlägesokänsligt, som `rg -i -F`; rapporten räknar dessutom om sökord med å/ä/ö står ordagrant. `keywords[0]` förekommer bara i den förväntade källan.
 - `expected_source`: sökväg relativt korpusens rot, exakt som på disk (NFC).
 - `expected_loc`: `{"page": n}`, `{"slide": n}`, `{"sheet": "namn"}` eller `null` (DOCX, HTML, MD, CSV, fristående PNG).
 - `via`: hur faktumet når texten: `text`, `table`, `image-text` (text i en bild), `ocr` (skannad sida). `vlm` är reserverat för frågor som bara VLM-vägen klarar.

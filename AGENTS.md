@@ -50,7 +50,7 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 | `clients::svg` | Klient mot `svg-worker`: `chat.completions` som Unlimited-SVG:s `infer_vllm.py`, modellkontroll | 7 |
 | `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup), `multipage` (flersidig TIFF → PNG per sida), `classify` (diagram/foto), `preprocess` (Unlimited-SVG:s förbehandling), `vector::SvgProcessor` (dedup, `svg-worker`, omförsök, reserv) | 4, 5, 7 |
 | `svg_validate` | Extraktion (`<svg\b.*?</svg>`), XML-validering, `<svg>`-rot, storleksgräns, `<metadata>` | 7 |
-| `evaluate` | Rapport, `resvg`-rendering, sök- och spårbarhetstest | 8 |
+| `evaluate` | `evaluate SRC DST`: `convert` i processen per kombination (backend × modell), `Recorder` (originalraster för vektorassets); `questions` (sök- och spårbarhetstestet, delas med testerna), `metrics` (status, SVG-statistik, bildtext som `<text>`, fakta per `.md`), `render` (`resvg` SVG → PNG), `report` (Markdown) | 8 |
 
 ### Dataflöde
 
@@ -143,9 +143,14 @@ docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
 # docling-py: Python-docling-serve i stället för Rust-porten (CPU, ingen VLM/SVG)
 docker compose --profile docling-py run --rm docmirror-py convert /src /dst
 
-# Utvärdering (rapport till /state/reports/)
-docker compose --profile gpu run --rm docmirror evaluate
-docker compose --profile cpu run --rm docmirror-cpu evaluate
+# Utvärdering (FR-21): convert i processen + rapport <state>/reports/eval-<datum>.md
+# och bilder i eval-<datum>/ (utanför DST). Frågor: --questions eller /config/questions.jsonl.
+docker compose --profile cpu run --rm -v ./tests/fixtures/questions.jsonl:/config/questions.jsonl:ro \
+  docmirror-cpu evaluate /src /dst [--force] [--report-dir DIR] [--note TEXT] [--fail-under 0.9]
+# 500M mot 2B: en körning per GRANITE_MODEL (granite-vlm serverar en modell åt gången)
+GRANITE_MODEL=2b docker compose --profile gpu run --rm docmirror evaluate /src /dst --force --note "2B"
+docker compose --profile cpu run --rm docmirror-cpu evaluate /src /dst --no-convert   # bara analys
+
 
 # Validera compose-filen per profil
 docker compose --profile gpu config -q
@@ -160,7 +165,7 @@ docker compose --profile dev down             # stoppar docling igen
 
 Invarianterna för ett befintligt `DST` (t.ex. efter en körning med runtime-avbilden) kontrolleras med `docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test cargo test --locked --test docling_live -- --ignored check_dst_from_env`.
 
-Frågekontrollen (`questions.jsonl`, sökord på samma rad + rätt läge) och invarianterna mot ett befintligt `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` godtar namngivna missar (t.ex. i profilen `mock`, där mock-VLM:en ersätter den skannade PDF:ens text):
+Frågekontrollen (`questions.jsonl`, samma implementation som `evaluate`: sökord skiftlägesokänsligt på samma rad i alla `.md`, källa ur frontmatter, läge ur närmaste markör) och invarianterna mot ett befintligt `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` godtar namngivna missar (t.ex. i profilen `mock`, där mock-VLM:en ersätter den skannade PDF:ens text):
 
 ```sh
 docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test \
@@ -330,6 +335,20 @@ Implementationsval i WP7 (2026-12-10):
 - **`mock-openai`:** loggraden har även `top_p`, `top_k`, `repetition_penalty` och bild-URL:ens prefix; `serve_recorded` samlar anropen in-process (tester av anropets form). `itest-mock` beror på `mock-svg` och kör `vlm_mock_live` och nya `svg_mock_live` (`MOCK_SVG` väljer förväntningar). Ny fixture `tests/fixtures/images/pptx-org-chart.png` (PPTX-bilden i `projektoversikt.json` är ersatt med 1×1).
 - **Resultat (korpusen, runtime-avbilden):** profilen `mock` med `MOCK_SVG=ok`: 6 assets, 5 `diagram/vector/ok` (organisationsschemat, PPTX-schemat, DOCX-tidplanen, två TIFF-sidor) och 1 `photo/raster/ok` (`fjällbild.jpg`), 5 SVG-anrop; andra körningen 0 konverteringar och 0 anrop; `--force` skriver om alla 14 `.md` med 0 nya anrop (6 återanvända assets); `--force-svg` 5 nya anrop med samma id:n. Frågor 23/25 (bara q06/q07, mock-VLM), invarianterna håller. Med `MOCK_SVG=broken`: 5 `diagram/raster/vector_failed` (två anrop per bild, 0 och 0,3), dokumenten `partial`, frågor 23/25, andra körningen 0. Profilen `cpu`: 5 `diagram/raster/ok` + 1 `photo/raster/ok`, frågor 25/25, andra körningen 0.
 
+Implementationsval i WP8 (2026-12-10):
+
+- **Ny crate:** `resvg` 0.51 (riktlinjelistan), `default-features = false` med bara `text` och `system-fonts`: ren Rust (tiny-skia, usvg, fontdb, harfrust, skrifa), delar `png` 0.18 med övriga, inga rasterbilder i SVG och ingen svgz. Musl-bygget `FROM scratch` påverkas inte (runtime-avbilden 16,2 MB mot tidigare 11,3 MB, statisk enligt `file`). Avbilden har inga typsnitt, så `<text>` syns inte i de renderade PNG:erna där; rapporten säger det (`fontdb` hittar 0 typsnitt). Inga andra nya crates.
+- **CLI:** `evaluate SRC DST [--questions F] [--report-dir D] [--models 500m,2b] [--backends rs,py] [--no-convert] [--force] [--force-svg] [--prune] [--note T]… [--fail-under R]` plus samma överstyrningar som `convert`. `SRC`/`DST` är positionella (som `convert`). `--questions` utan värde: `/config/questions.jsonl` om den finns (monteras med `-v`, frågorna ligger inte i runtime-avbilden), annars hoppas testet över. `--report-dir` standard `<state_dir>/reports`; får inte ligga i `DST` eller `SRC` (kontrolleras innan något skapas).
+- **Kombinationer:** backend × modell. En kombination använder `DST` och `state_dir` som de är; flera får `<DST>/<backend>-<modell>/` och journal i `<state_dir>/evaluate/<backend>-<modell>/`, och varje underkatalog är ett eget `DST` (invarianterna gäller per underkatalog, `<DST>` självt innehåller bara underkatalogerna). Compose-profilerna serverar en backend och en modell åt gången, så i praktiken jämförs 500M/2B och `rs`/`py` med en körning per profil/`GRANITE_MODEL` och samma `--report-dir` (andra rapporten samma dag får `eval-<datum>-<HHMMSS>.md`).
+- **Tider:** `pipeline::Summary::documents` (ny, `#[serde(skip)]`, syns inte i sammanfattningsraden) har en `DocResult` per konverterat dokument med `elapsed_secs` mätt i uppgiften (konvertering, bildflöde, skrivning). Aldrig i index eller `.md`. Per filtyp redovisas filer/s, sidor/s och bilder/s per arbetare (summa av dokumenttider); totalt väggtid. Oförändrade filer konverteras inte och saknar tid; rapporten säger det (`--force` eller tomt `DST` ger fullständiga tider).
+- **Originalraster för sida vid sida:** `evaluate::Recorder` kapslar in bildflödet (`ImageProcessor`) och sparar byten för varje bild som blev ett vektorasset; inga ändringar i pipelinen eller `DST`. Originalet skrivs oförändrat (PNG/JPEG/GIF/WebP) eller omkodat till PNG (TIFF/BMP), SVG:n renderas med `resvg` till originalets storlek (bredd × höjd ur asset-posten, proportionerna behålls). Med `--no-convert` finns inget original (anmärkning i rapporten).
+- **Sök- och spårbarhetstestet** (`evaluate::questions`) ersätter testhjälpen i `tests/common` (som nu är ett skal): sökorden matchas **skiftlägesokänsligt** (NFC, `to_lowercase`) och bokstavligt, alla på samma rad, i **alla** `.md` i `DST` (utom `_assets/`, frontmatter söks inte); träffen löses upp med `source_path`/`source_url` ur frontmatter och närmaste `docmirror:loc` ovanför. Utfall: träff (någon träff med rätt källa och läge), `sökord saknas` (även "inte på samma rad"), `fel källa`, `fel läge`. Citering: `<source_url eller source_path> (sida N | bild N | blad "X" | del "X")`.
+- **Bildtext som `<text>`:** unika normaliserade ord (gemener, delat på icke-alfanumeriskt, minst två tecken) i bildtextblocket för assetet jämförs med texten i SVG:ns `<text>`/`<tspan>` (quick-xml, entiteter upplösta). Redovisas per asset och totalt.
+- **Statistik** kommer ur `DST` (index + `.md`), inte ur körningens sammanfattning, så att `--no-convert` ger samma tabeller: status per dokument, per bildklass assets/SVG ok/`vector_failed`/raster utan försök, andel lyckade = ok/(ok+`vector_failed`), median/max SVG-storlek, återanvändning = 1 − unika/referenser (plus nya/återanvända i körningen). Iakttagelser: tabeller, markörer, bildtextblock, antal å/ä/ö, misstänkt kodning (`Ã¥`-mönster, U+FFFD, kombinerande tecken) per dokument, och om sökord med å/ä/ö står ordagrant i förväntad källa; rubriker för manuella iakttagelser (tabeller, formler, svensk text, flerkolumnslayout).
+- **Slutkod:** 0 även när frågor missar eller filer blir `failed` (rapporten är resultatet), 1 vid fatalt fel eller om en kombinations `convert` avbröts (rapporten skrivs ändå), **3** när den lägsta träffandelen är under `--fail-under` (eller när `--fail-under` anges utan frågor). Sammanfattning på stdout som `{"evaluate":{"report":…,"hit_rate":…}}`.
+- **`reports/`** i repot innehåller incheckade exempelrapporter (inte i `.gitignore`, men i `.dockerignore`).
+- **Resultat:** korpusen med runtime-avbilden, rapporterna i `reports/`. Profilen `cpu` (`reports/eval-2026-12-10-cpu.md`, `rs`, Tesseract `swe`, ingen VLM/SVG): 14 dokument, 12 `ok` och 2 `unsupported` (ZIP, DWG), frågor 25/25 (text 12/12, table 5/5, image-text 4/4, ocr 4/4), invarianterna håller, 18 av 18 sökord med å/ä/ö ordagrant, ingen misstänkt kodning; 15,4 s väggtid (0,9 filer/s; TIFF 10,6 s, PNG 6,7 s och PDF 5,3 s per fil är långsammast); 5 diagram och 1 foto som raster utan SVG-försök. Profilen `mock` med `MOCK_SVG=ok` (`reports/eval-2026-12-10-mock.md` + `eval-2026-12-10-mock/`, 144 kB): 12 `ok`, 2 `unsupported`, frågor 23/25 (bara q06/q07, mock-VLM:en ersätter den skannade PDF:ens text), 5/5 diagram till SVG (100 %), median och max 438 B (mockens fasta SVG), 0 av 51 bildtextord som `<text>` (mockens SVG har bara `VLM-MOCK-SVG`), invarianterna håller. Mockens siffror är inga kvalitetsmått; de riktiga SVG- och VLM-måtten kräver en GPU-maskin. Bildkatalogen döptes om till `eval-2026-12-10-mock/` vid kopieringen till repot (länkarna justerade).
+
 Öppna frågor:
 
 - transformers-version i `vllm/vllm-openai:v0.35.0` (kräver ≥ 5.23.0 för Granite Docling V2); kontrolleras på GPU-maskin.
@@ -338,4 +357,5 @@ Implementationsval i WP7 (2026-12-10):
 - Om `ocr_lang = "swe+eng"` fungerar i docling-rs (bara `swe` är verifierat).
 - `py`-backenden är testad mot mock och compat-fixturen, inte mot en körande `docling-serve` (profilen `docling-py`); särskilt `ocr_lang` (Tesseract-kod `swe` mot BCP-47 `sv`) och VLM-preset behöver verifieras.
 - WP7, bara på GPU: att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
+- WP8, bara på GPU: `evaluate` i profilen `gpu` med riktiga modeller (andel bildtext som `<text>` i Unlimited-SVG:s utdata, SVG-storlekar, VLM-tider per sida, 500M mot 2B), och manuella iakttagelser i rapporten. `resvg` renderar inte text i `FROM scratch` (inga typsnitt); vill man se texten i PNG:erna kan rapporten köras med `--no-convert` i en avbild med typsnitt.
 - Klassificeringens tröskelvärden (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) är kalibrerade på fyra syntetiska bilder; utvärderingen (WP8) ska pröva dem på verkliga foton, JPEG-diagram och skannade sidor.

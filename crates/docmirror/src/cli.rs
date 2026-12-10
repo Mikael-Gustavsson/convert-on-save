@@ -4,7 +4,9 @@
 //!
 //! - `convert SRC DST`: speglar källträdet till målträdet ([`crate::pipeline`]). Slutkod
 //!   0 utan fel, 2 om någon fil misslyckades, 1 vid fel som avbröt körningen.
-//! - `evaluate`: kör utvärderingen och skriver rapport till `/state/reports/` (WP8).
+//! - `evaluate SRC DST`: kör `convert` per kombination av backend och modell, mäter och
+//!   skriver en rapport till `<state_dir>/reports/` ([`crate::evaluate`]). Slutkod 0 även
+//!   när frågor missar, 1 vid fatalt fel, 3 under `--fail-under`.
 //! - `healthcheck`: läser och validerar konfigurationen och avslutar med kod 0 om den är
 //!   giltig, annars 1. Används som `healthcheck` i `compose.yaml`, eftersom
 //!   `FROM scratch`-avbilden saknar skal och curl.
@@ -22,6 +24,7 @@ use crate::clients::docling::mapper::MapOptions;
 use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
 use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
+use crate::evaluate::{self, EvaluateOptions};
 use crate::images::vector::SvgProcessor;
 use crate::model::Route;
 use crate::pipeline::{self, RunOptions, Services};
@@ -63,14 +66,6 @@ pub fn default_services(config: &Config) -> anyhow::Result<Services> {
 /// Fel som hör till CLI-lagret.
 #[derive(Debug, Error)]
 pub enum CliError {
-    /// Underkommandot finns i gränssnittet men är inte implementerat ännu.
-    #[error("`docmirror {command}` is not implemented yet (planned in {work_package})")]
-    NotImplemented {
-        /// Underkommandots namn.
-        command: &'static str,
-        /// Arbetspaketet där det implementeras.
-        work_package: &'static str,
-    },
     /// `--force-svg` begärdes men vektorisering är avstängd.
     #[error(
         "--force-svg cannot be combined with disabled SVG (--no-svg, DOCMIRROR_NO_SVG or svg.enabled = false)"
@@ -206,25 +201,67 @@ pub struct ConvertArgs {
 /// Argument till `evaluate`.
 #[derive(Debug, Clone, Args)]
 pub struct EvaluateArgs {
-    /// Korpus att konvertera.
-    #[arg(long, default_value = "/src")]
+    /// Korpus att konvertera: sökväg eller file://-URL (t.ex. /src).
     pub src: String,
 
-    /// Målträd för utvärderingskörningen.
-    #[arg(long, default_value = "/dst")]
+    /// Målträd för utvärderingskörningen (t.ex. /dst). Med flera kombinationer får varje
+    /// kombination en underkatalog <DST>/<backend>-<modell>/.
     pub dst: PathBuf,
 
-    /// Frågor för sök- och spårbarhetstestet (JSONL).
+    /// Frågor för sök- och spårbarhetstestet (JSONL). Standard: /config/questions.jsonl
+    /// om den finns, annars hoppas testet över.
     #[arg(long, value_name = "PATH")]
     pub questions: Option<PathBuf>,
 
-    /// Katalog för rapporten (standard: <state_dir>/reports).
+    /// Katalog för rapporten (standard: <state_dir>/reports). Får inte ligga i DST eller SRC.
     #[arg(long, value_name = "PATH")]
     pub report_dir: Option<PathBuf>,
+
+    /// VLM-modeller att jämföra, kommaseparerat (standard: konfigurationens).
+    #[arg(long, value_enum, value_delimiter = ',', value_name = "MODELS")]
+    pub models: Vec<VlmModel>,
+
+    /// Docling-backends att jämföra, kommaseparerat (standard: konfigurationens).
+    #[arg(long, value_enum, value_delimiter = ',', value_name = "BACKENDS")]
+    pub backends: Vec<DoclingBackend>,
+
+    /// Konvertera inte; analysera bara befintligt DST och index.
+    #[arg(long)]
+    pub no_convert: bool,
+
+    /// Konvertera och skriv om alla .md-filer (ger tider för alla filer).
+    #[arg(long, conflicts_with = "no_convert")]
+    pub force: bool,
+
+    /// Generera om alla SVG:er.
+    #[arg(long, conflicts_with = "no_convert")]
+    pub force_svg: bool,
+
+    /// Ta bort utdata för källfiler som inte längre finns.
+    #[arg(long, conflicts_with = "no_convert")]
+    pub prune: bool,
+
+    /// Anteckning i rapportens huvud (kan anges flera gånger).
+    #[arg(long, value_name = "TEXT")]
+    pub note: Vec<String>,
+
+    /// Avsluta med kod 3 om andelen frågor med rätt källa och läge är under värdet (0–1).
+    #[arg(long, value_name = "RATIO", value_parser = parse_ratio)]
+    pub fail_under: Option<f64>,
 
     /// Överstyrningar av konfigurationen.
     #[command(flatten)]
     pub overrides: OverrideArgs,
+}
+
+/// Tolkar en andel mellan 0 och 1.
+fn parse_ratio(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|e| format!("{e}"))?;
+    if (0.0..=1.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("must be between 0 and 1, got {v}"))
+    }
 }
 
 /// Läser konfigurationen och lägger på överstyrningar.
@@ -237,6 +274,30 @@ fn load_config(path: Option<&std::path::Path>, overrides: &Overrides) -> anyhow:
     config.apply_overrides(overrides);
     config.validate()?;
     Ok(config)
+}
+
+/// Slutkoden för `evaluate`: 1 om en kombinations konvertering avbröts, 3 om
+/// träffandelen (lägsta över kombinationerna) är under `fail_under`, annars 0 (även
+/// när frågor missar eller filer misslyckas).
+pub fn evaluate_exit_code(report: &evaluate::Report, fail_under: Option<f64>) -> u8 {
+    if report.has_errors() {
+        return 1;
+    }
+    match (fail_under, report.min_hit_rate()) {
+        (Some(min), Some(rate)) if rate < min => {
+            tracing::error!(
+                hit_rate = rate,
+                fail_under = min,
+                "question hit rate below threshold"
+            );
+            3
+        }
+        (Some(_), None) => {
+            tracing::error!("--fail-under given but no questions were evaluated");
+            3
+        }
+        _ => 0,
+    }
 }
 
 /// Kör det valda underkommandot.
@@ -272,12 +333,52 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         Command::Evaluate(args) => {
             let config = load_config(config_path, &args.overrides.to_overrides())?;
-            tracing::debug!(?config, ?args, "evaluate requested");
-            Err(CliError::NotImplemented {
-                command: "evaluate",
-                work_package: "WP8",
+            if args.force_svg && !config.svg.enabled {
+                return Err(CliError::ForceSvgWithoutSvg.into());
             }
-            .into())
+            tracing::debug!(?config, ?args, "evaluate requested");
+            let questions = args.questions.clone().or_else(|| {
+                let p = PathBuf::from(evaluate::DEFAULT_QUESTIONS);
+                p.is_file().then_some(p)
+            });
+            let opts = EvaluateOptions {
+                src: args.src,
+                dst: args.dst,
+                questions,
+                report_dir: args
+                    .report_dir
+                    .unwrap_or_else(|| config.state_dir.join("reports")),
+                models: args.models,
+                backends: args.backends,
+                no_convert: args.no_convert,
+                force: args.force,
+                force_svg: args.force_svg,
+                prune: args.prune,
+                notes: args.note,
+            };
+            let services = |c: &Config| default_services(c).map_err(|e| format!("{e:#}"));
+            let eval = evaluate::run(&opts, &config, &services)?;
+            let code = evaluate_exit_code(&eval.report, args.fail_under);
+            let hit_rate = eval.report.min_hit_rate();
+            match log_format {
+                LogFormat::Json => println!(
+                    "{}",
+                    serde_json::json!({ "evaluate": {
+                        "report": eval.report_path,
+                        "hit_rate": hit_rate,
+                        "fail_under": args.fail_under,
+                        "errors": eval.report.has_errors(),
+                        "exit_code": code,
+                    }})
+                ),
+                LogFormat::Text => {
+                    println!("report: {}", eval.report_path.display());
+                    if let Some(r) = hit_rate {
+                        println!("question hit rate: {:.3}", r);
+                    }
+                }
+            }
+            Ok(ExitCode::from(code))
         }
     }
 }
@@ -394,14 +495,52 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_defaults() {
-        let cli = parse(&["evaluate"]).unwrap();
+    fn fr21_evaluate_args() {
+        assert!(parse(&["evaluate"]).is_err());
+        let cli = parse(&["evaluate", "/src", "/dst"]).unwrap();
         let Command::Evaluate(a) = cli.command else {
             panic!("expected evaluate");
         };
         assert_eq!(a.src, "/src");
         assert_eq!(a.dst, PathBuf::from("/dst"));
-        assert!(a.questions.is_none());
+        assert!(a.questions.is_none() && a.report_dir.is_none());
+        assert!(a.models.is_empty() && a.backends.is_empty());
+        assert!(!a.no_convert && a.fail_under.is_none());
+
+        let cli = parse(&[
+            "evaluate",
+            "/src",
+            "/dst",
+            "--questions",
+            "/q.jsonl",
+            "--report-dir",
+            "/r",
+            "--models",
+            "500m,2b",
+            "--backends",
+            "rs,py",
+            "--force",
+            "--note",
+            "a",
+            "--note",
+            "b",
+            "--fail-under",
+            "0.9",
+            "--no-svg",
+        ])
+        .unwrap();
+        let Command::Evaluate(a) = cli.command else {
+            panic!("expected evaluate");
+        };
+        assert_eq!(a.models, [VlmModel::M500, VlmModel::B2]);
+        assert_eq!(a.backends, [DoclingBackend::Rs, DoclingBackend::Py]);
+        assert_eq!(a.report_dir, Some(PathBuf::from("/r")));
+        assert_eq!(a.note, ["a", "b"]);
+        assert_eq!(a.fail_under, Some(0.9));
+        assert!(a.force && a.overrides.no_svg);
+        assert!(parse(&["evaluate", "/s", "/d", "--fail-under", "1.5"]).is_err());
+        assert!(parse(&["evaluate", "/s", "/d", "--models", "7b"]).is_err());
+        assert!(parse(&["evaluate", "/s", "/d", "--no-convert", "--force"]).is_err());
     }
 
     #[test]

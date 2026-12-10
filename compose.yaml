@@ -126,6 +126,11 @@ services:
       svg-worker:
         condition: service_healthy
 
+  # Utvärdering (WP8), rapport till /state/reports/ (eller --report-dir), frågor från
+  # /config/questions.jsonl om filen monteras:
+  #   docker compose --profile cpu run --rm \
+  #     -v ./tests/fixtures/questions.jsonl:/config/questions.jsonl:ro \
+  #     docmirror-cpu evaluate /src /dst --force
   docmirror-cpu:
     <<: *docmirror
     profiles: [cpu]

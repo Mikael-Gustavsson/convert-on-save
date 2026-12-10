@@ -1,15 +1,20 @@
 //! Gemensamt för integrationstesterna: korpus, kopiering och frågekontrollen mot
-//! `tests/fixtures/questions.jsonl` (sökord på samma rad + rätt läge).
+//! `tests/fixtures/questions.jsonl`.
 //!
-//! Frågekontrollen används av `docling_live_corpus_questions`, av
-//! `questions_from_env` (ett befintligt `DST`, t.ex. efter en körning med
-//! runtime-avbilden) och av VLM-testerna.
+//! Frågekontrollen är ett tunt skal kring bibliotekets
+//! [`docmirror::evaluate::questions`] (samma implementation som `docmirror evaluate`):
+//! sökorden söks skiftlägesokänsligt på samma rad i alla `.md` i `DST`, träffen löses
+//! upp till källa (frontmatter) och läge (närmaste `docmirror:loc`-markör ovanför).
+//! Används av `docling_live_corpus_questions`, `questions_from_env` (ett befintligt
+//! `DST`) och VLM-/SVG-testerna.
 
 #![allow(dead_code, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use docmirror::evaluate::questions;
 
 /// `tests/fixtures/`.
 pub fn fixtures() -> PathBuf {
@@ -28,57 +33,6 @@ pub fn copy_dir(from: &Path, to: &Path) {
             fs::copy(e.path(), target).unwrap();
         }
     }
-}
-
-/// Lägesmarkörens innehåll för `expected_loc`, t.ex. `page=3`; `None` för `null`.
-fn expected_marker(loc: &serde_json::Value) -> Option<String> {
-    let obj = loc.as_object()?;
-    let (k, v) = obj.iter().next()?;
-    Some(match v {
-        serde_json::Value::String(s) => format!("{k}=\"{s}\""),
-        other => format!("{k}={other}"),
-    })
-}
-
-/// Resultatet för en fråga: `Ok(())` eller orsaken till missen. Alla sökord ska stå på
-/// samma rad i förväntad `.md`, och närmaste `docmirror:loc`-markör ovanför raden ska
-/// vara det förväntade läget (ingen markör när `expected_loc` är `null`).
-pub fn check_question(dst: &Path, q: &serde_json::Value) -> Result<(), String> {
-    let source = q["expected_source"].as_str().unwrap();
-    let keywords: Vec<&str> = q["keywords"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|k| k.as_str().unwrap())
-        .collect();
-    let md = fs::read_to_string(dst.join(format!("{source}.md")))
-        .map_err(|e| format!("no .md for {source}: {e}"))?;
-    let mut marker: Option<String> = None;
-    let mut first_hit = None;
-    for line in md.lines() {
-        if let Some(m) = line
-            .strip_prefix("<!-- docmirror:loc ")
-            .and_then(|l| l.strip_suffix(" -->"))
-        {
-            marker = Some(m.to_owned());
-            continue;
-        }
-        if line.contains(keywords[0]) {
-            first_hit.get_or_insert((line.to_owned(), marker.clone()));
-            if keywords.iter().all(|k| line.contains(k)) {
-                let expected = expected_marker(&q["expected_loc"]);
-                return if marker == expected {
-                    Ok(())
-                } else {
-                    Err(format!("location {marker:?}, expected {expected:?}"))
-                };
-            }
-        }
-    }
-    Err(match first_hit {
-        Some((line, _)) => format!("not all keywords {keywords:?} on one line: {line:?}"),
-        None => format!("keyword {:?} not found", keywords[0]),
-    })
 }
 
 /// Resultat av frågekontrollen.
@@ -113,21 +67,20 @@ impl QuestionReport {
 
 /// Kontrollerar alla frågor i `questions.jsonl` mot `dst`.
 pub fn check_questions(dst: &Path) -> QuestionReport {
-    let questions = fs::read_to_string(fixtures().join("questions.jsonl")).unwrap();
-    let mut r = QuestionReport::default();
-    for line in questions.lines().filter(|l| !l.trim().is_empty()) {
-        let q: serde_json::Value = serde_json::from_str(line).unwrap();
-        let via = q["via"].as_str().unwrap().to_owned();
-        let entry = r.per_via.entry(via).or_default();
-        entry.1 += 1;
-        match check_question(dst, &q) {
-            Ok(()) => entry.0 += 1,
-            Err(why) => r.misses.push(format!(
-                "{} ({}): {why}",
-                q["id"].as_str().unwrap(),
-                q["expected_source"].as_str().unwrap()
-            )),
-        }
+    let qs = questions::load(&fixtures().join("questions.jsonl")).unwrap();
+    let r = questions::evaluate(dst, &qs).unwrap();
+    QuestionReport {
+        per_via: r.per_via(),
+        misses: r
+            .misses()
+            .map(|m| {
+                format!(
+                    "{} ({}): {}",
+                    m.question.id,
+                    m.question.expected_source,
+                    m.miss_reason().unwrap_or_default()
+                )
+            })
+            .collect(),
     }
-    r
 }

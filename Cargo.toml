@@ -37,6 +37,9 @@ png = "0.18"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff"] }
 # Validering av SVG från svg-worker (WP7).
 quick-xml = "0.42"
+# Rendering av SVG till PNG för sida-vid-sida-bilderna i utvärderingen (WP8). Ren Rust;
+# bara text (rustybuzz/fontdb) och systemtypsnitt, inga rasterbilder i SVG, ingen svgz.
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 # Bara i tester: HTTP-mock för Docling.
 wiremock = "0.6"
 # Glob-mönster för exclude och temp-filer.

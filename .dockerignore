@@ -13,6 +13,8 @@ docker
 compose.yaml
 state
 dst
+# Utvärderingsrapporter (WP8) behövs inte i bygget.
+reports
 *.md
 # Testkorpusen innehåller .md-källfiler som testerna behöver.
 !tests/fixtures/**/*.md

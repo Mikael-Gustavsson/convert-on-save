@@ -193,6 +193,31 @@ pub struct Summary {
     pub log_file: Option<PathBuf>,
     /// Planen (bara vid torrkörning): en rad per åtgärd.
     pub plan: Vec<String>,
+    /// Resultat per konverterat dokument, i den ordning de blev klara (för
+    /// `docmirror evaluate`). Ingår inte i den utskrivna sammanfattningen och skrivs
+    /// aldrig till index eller `.md`.
+    #[serde(skip)]
+    pub documents: Vec<DocResult>,
+}
+
+/// Resultatet för ett konverterat dokument, med tidsåtgång (för utvärderingen).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocResult {
+    /// Källsökvägen.
+    pub source_path: String,
+    /// Filtyp.
+    pub filetype: String,
+    /// Konverteringsväg (`native`/`vlm`; `None` för `unsupported`).
+    pub route: Option<String>,
+    /// Status.
+    pub status: DocStatus,
+    /// Sidor (och presentationsbilder).
+    pub pages: u64,
+    /// Bilder som lagrades eller återanvändes.
+    pub images: u64,
+    /// Tid för dokumentet (konvertering, bildflöde och skrivning) i sekunder, mätt i
+    /// uppgiften; samtidiga dokument räknas var för sig.
+    pub elapsed_secs: f64,
 }
 
 impl Summary {
@@ -340,6 +365,8 @@ struct Output {
     images_skipped: u64,
     images_failed: u64,
     images_vector_failed: u64,
+    /// Tid för dokumentet i sekunder (sätts när uppgiften är klar).
+    elapsed_secs: f64,
 }
 
 /// Dedup-uppslagning: indexet vid start plus assets som skapats (eller genererats om)
@@ -744,7 +771,13 @@ pub async fn run(
             );
             let env2 = env.clone();
             let w2 = work.clone();
-            let handle = running.spawn(async move { process(&env2, w2).await });
+            let handle = running.spawn(async move {
+                let started = Instant::now();
+                process(&env2, w2).await.map(|mut out| {
+                    out.elapsed_secs = started.elapsed().as_secs_f64();
+                    out
+                })
+            });
             in_flight.insert(handle.id(), work);
         }
         let Some(joined) = running.join_next_with_id().await else {
@@ -937,6 +970,21 @@ fn commit(
     let status = rec.status;
     let source_path = rec.source_path.clone();
     let reason = rec.status_reason.clone();
+    summary.documents.push(DocResult {
+        source_path: rec.source_path.clone(),
+        filetype: rec.filetype.clone(),
+        route: rec.route.map(|r| {
+            match r {
+                crate::index::Route::Native => "native",
+                crate::index::Route::Vlm => "vlm",
+            }
+            .to_owned()
+        }),
+        status: rec.status,
+        pages: out.pages,
+        images: out.images_stored + out.images_reused,
+        elapsed_secs: out.elapsed_secs,
+    });
     ops.push(JournalOp::upsert(rec));
     store.apply_batch(ops)?;
 
@@ -1241,5 +1289,6 @@ fn write_doc(
         images_skipped: 0,
         images_failed: 0,
         images_vector_failed: 0,
+        elapsed_secs: 0.0,
     })
 }
