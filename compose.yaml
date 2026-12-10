@@ -5,7 +5,8 @@
 #   cpu           docmirror-cpu + docling (CPU); ingen VLM, ingen SVG (implicit)
 #   docling-py    docmirror-py + docling-py (Python-docling-serve i stället för Rust-porten)
 #   fetch-models  engångsjobb som laddar ner modellvikter till volymen `models`
-#   dev           fmt, lint, test (verktygskedjan i container, källkoden bind-monterad)
+#   dev           fmt, lint, test, itest (verktygskedjan i container, källkoden
+#                 bind-monterad; itest startar docling)
 #
 # Exempel (se AGENTS.md):
 #   docker compose --profile gpu run --rm docmirror convert /src /dst
@@ -124,7 +125,8 @@ services:
   # Docling (Rust-porten). Porten exponeras bara på backend-nätverket.
   docling:
     <<: *docling-rs
-    profiles: [gpu, cpu]
+    # dev: för integrationstesterna (tjänsten itest).
+    profiles: [gpu, cpu, dev]
     environment:
       # VLM-endpointen låses på serversidan; docmirror skickar bara pipeline=vlm.
       DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
@@ -305,6 +307,20 @@ services:
   test:
     <<: *dev
     command: ["cargo", "test", "--locked"]
+
+  # Integrationstester mot riktig docling-rs-serve (CPU): de #[ignore]-märkta testerna
+  # vars namn innehåller docling_live. `docling` startas och måste vara frisk. Tjänsten
+  # ligger på backend (för docling) och default (för crates.io vid behov); backend
+  # förblir internt.
+  itest:
+    <<: *dev
+    depends_on:
+      docling:
+        condition: service_healthy
+    networks: [backend, default]
+    environment:
+      DOCLING_URL: http://docling:5001
+    command: ["cargo", "test", "--locked", "--", "--ignored", "docling_live"]
 
   # Genererar testkorpusen tests/fixtures/corpus/ och tests/fixtures/questions.jsonl
   # (WP2). Python och låsta bibliotek i egen avbild; skriptet bind-monteras.

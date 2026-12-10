@@ -1,5 +1,5 @@
 //! Konverterare: gränssnittet mellan pipelinen och de tjänster som gör själva
-//! konverteringen (Docling native i WP5, VLM i WP6).
+//! konverteringen (Docling native och VLM i `clients::docling`).
 //!
 //! En konverterare implementerar [`Converter`] och returnerar ett
 //! [`ConvertedDocument`]. [`ConverterRegistry`] väljer konverterare per väg. Fel som
@@ -106,6 +106,20 @@ pub trait Converter: Send + Sync {
     /// Kort namn för loggar.
     fn name(&self) -> &str;
 
+    /// Om konverteraren faktiskt konverterar (en riktig tjänst). `false` för
+    /// [`UnsupportedConverter`]. Används av omkonverteringsregeln i `pipeline`: ett
+    /// dokument som blev `unsupported` utan att en riktig konverterare försökt
+    /// konverteras om när dess väg får en tillgänglig konverterare.
+    fn available(&self) -> bool {
+        true
+    }
+
+    /// Kontroll före första konverteringen (t.ex. att tjänsten svarar). Ett fel
+    /// avbryter körningen innan något konverteras, med meddelandet som orsak.
+    fn preflight(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Konverterar en källfil.
     fn convert<'a>(
         &'a self,
@@ -180,6 +194,10 @@ impl UnsupportedConverter {
 impl Converter for UnsupportedConverter {
     fn name(&self) -> &str {
         "unsupported"
+    }
+
+    fn available(&self) -> bool {
+        false
     }
 
     fn convert<'a>(

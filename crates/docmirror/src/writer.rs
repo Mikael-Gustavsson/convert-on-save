@@ -275,7 +275,7 @@ fn render_table(rows: &[Vec<String>], header: bool, norm: &NormalizeConfig) -> O
     if cols == 0 {
         return None;
     }
-    let cell = |s: &str| one_line(&text::normalize(s, norm)).replace('|', "\\|");
+    let cell = |s: &str| text::table_cell(s, norm).replace('|', "\\|");
     let row_line = |row: &[String]| {
         let mut line = String::from("|");
         for i in 0..cols {
@@ -331,7 +331,7 @@ fn render_image(
     let caption = img
         .caption
         .as_deref()
-        .map(|c| one_line(&text::normalize(c, norm)))
+        .map(|c| one_line(&text::paragraph(c, norm)))
         .filter(|c| !c.is_empty());
     let mut out = Vec::new();
     match rendered {
@@ -386,18 +386,18 @@ pub fn render(
         let chunk = match block {
             Block::Loc(loc) => Some(loc_marker(loc)),
             Block::Heading { level, text: t } => {
-                let t = one_line(&text::normalize(t, norm));
+                let t = one_line(&text::paragraph(t, norm));
                 (!t.is_empty())
                     .then(|| format!("{} {t}", "#".repeat(usize::from((*level).clamp(1, 6)))))
             }
             Block::Paragraph(t) | Block::Note(t) => {
-                let t = one_line(&text::normalize(t, norm));
+                let t = text::paragraph(t, norm);
                 (!t.is_empty()).then_some(t)
             }
             Block::List { ordered, items } => {
                 let lines: Vec<String> = items
                     .iter()
-                    .map(|i| one_line(&text::normalize(i, norm)))
+                    .map(|i| one_line(&text::paragraph(i, norm)))
                     .filter(|i| !i.is_empty())
                     .enumerate()
                     .map(|(n, i)| {

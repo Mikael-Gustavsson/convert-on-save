@@ -24,8 +24,16 @@ serde_json = "1.0"
 sha2 = "0.11"
 unicode-normalization = "0.1"
 tempfile = "3"
-# Asynkron körning av konverteringarna (WP4); fler funktioner (net, time) i WP5.
-tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread"] }
+# Asynkron körning av konverteringarna (WP4); time (backoff) och sync (semafor) i WP5.
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync"] }
+# HTTP-klient (WP5): bara rustls med ring (ingen OpenSSL, ingen aws-lc), multipart.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "multipart"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Uppdelning av flersidig TIFF (WP5): rena Rust-avkodare, bara de komprimeringar som behövs.
+tiff = { version = "0.11", default-features = false, features = ["fax", "lzw", "deflate"] }
+png = "0.18"
+# Bara i tester: HTTP-mock för Docling.
+wiremock = "0.6"
 # Glob-mönster för exclude och temp-filer.
 globset = { version = "0.4", default-features = false }
 # Bara i tester: tolkning av frontmatter.

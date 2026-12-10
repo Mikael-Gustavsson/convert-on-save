@@ -799,3 +799,78 @@ fn invariants_checker_detects_violations() {
     assert!(all.contains("bild.png"), "{all}");
     assert!(all.contains("points to missing a.txt.md"), "{all}");
 }
+
+/// Konverterare som bara misslyckas i kontrollen före körningen.
+struct DownConverter;
+
+impl docmirror::converters::Converter for DownConverter {
+    fn name(&self) -> &str {
+        "down"
+    }
+
+    fn preflight(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Err("Docling is not reachable".to_owned()) })
+    }
+
+    fn convert<'a>(
+        &'a self,
+        _file: &'a docmirror::converters::SourceFile,
+        _opts: &'a docmirror::converters::ConvertOptions,
+    ) -> BoxFuture<
+        'a,
+        Result<docmirror::model::ConvertedDocument, docmirror::converters::ConvertError>,
+    > {
+        Box::pin(async { panic!("must not be called") })
+    }
+}
+
+#[test]
+fn fr08_unsupported_placeholder_docs_are_reconverted_when_a_converter_exists() {
+    use docmirror::converters::UnsupportedConverter;
+    let env = Env::corpus();
+    // Första körningen utan riktig konverterare (som i WP4): allt blir unsupported.
+    let placeholder = Services {
+        converters: ConverterRegistry::single(Arc::new(UnsupportedConverter::with_reason(
+            "ingen konverterare",
+        ))),
+        images: Arc::new(RasterProcessor),
+    };
+    pipeline::run_blocking(&env.opts(), &env.config, &placeholder).unwrap();
+    assert!(
+        env.index()
+            .docs()
+            .all(|d| d.status == DocStatus::Unsupported && d.backend.is_none())
+    );
+
+    // Med en tillgänglig konverterare konverteras allt som routas till den om, men
+    // inte arkivet och DWG-filen (routas fortfarande till unsupported).
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    let mut converted = mock.converted();
+    converted.sort();
+    converted.dedup(); // den skannade PDF:en går native + VLM
+    assert_eq!(converted.len(), CORPUS_MD.len() - 2, "{converted:?}");
+    assert!(
+        !converted
+            .iter()
+            .any(|p| p.ends_with(".zip") || p.ends_with(".dwg"))
+    );
+    assert_eq!(s.unchanged, 2);
+
+    // Därefter är allt oförändrat.
+    mock.reset();
+    let s = env.run(&mock);
+    assert_eq!((mock.calls(), s.converted), (0, 0));
+}
+
+#[test]
+fn fr08_preflight_failure_aborts_before_converting() {
+    let env = Env::corpus();
+    let services = Services {
+        converters: ConverterRegistry::single(Arc::new(DownConverter)),
+        images: Arc::new(RasterProcessor),
+    };
+    let err = pipeline::run_blocking(&env.opts(), &env.config, &services).unwrap_err();
+    assert!(err.to_string().contains("not reachable"), "{err}");
+    assert!(md_files(&env.dst).is_empty());
+}

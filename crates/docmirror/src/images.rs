@@ -14,6 +14,8 @@
 //! **Deduplicering:** samma `image_sha256` ger samma asset-id ([`AssetLookup`]). Ett
 //! återanvänt asset vars fil saknas skrivs om på samma sökväg (byten är desamma).
 
+pub mod multipage;
+
 use std::path::Path;
 
 use thiserror::Error;

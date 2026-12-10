@@ -29,10 +29,16 @@ sha2.workspace = true
 unicode-normalization.workspace = true
 tokio.workspace = true
 globset.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+tiff.workspace = true
+png.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 yaml-rust2.workspace = true
+wiremock.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 
 [lints]
 workspace = true

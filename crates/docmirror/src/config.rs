@@ -297,6 +297,8 @@ pub struct DoclingConfig {
     pub picture_classification: bool,
     /// Begär OCR av text i bilder.
     pub picture_ocr: bool,
+    /// Hoppa över sidhuvud och sidfot (`page_header`/`page_footer`).
+    pub skip_page_furniture: bool,
 }
 
 impl Default for DoclingConfig {
@@ -311,6 +313,7 @@ impl Default for DoclingConfig {
             ocr_lang: "swe".to_owned(),
             picture_classification: true,
             picture_ocr: true,
+            skip_page_furniture: true,
         }
     }
 }
@@ -337,6 +340,9 @@ pub struct VlmConfig {
     pub timeout_secs: u64,
     /// Högst så här många samtidiga anrop.
     pub max_concurrency: usize,
+    /// Färre icke-blanka tecken per sida än så här på native-vägen räknas som skannat
+    /// (omroutning till VLM).
+    pub min_chars_per_page: usize,
 }
 
 impl Default for VlmConfig {
@@ -350,6 +356,7 @@ impl Default for VlmConfig {
             url: "http://granite-vlm:8000/v1".to_owned(),
             timeout_secs: 600,
             max_concurrency: 4,
+            min_chars_per_page: 50,
         }
     }
 }

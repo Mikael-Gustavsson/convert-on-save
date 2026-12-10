@@ -89,6 +89,9 @@ pub enum PipelineError {
     /// Tokio-körtiden kunde inte startas.
     #[error("cannot start async runtime: {0}")]
     Runtime(io::Error),
+    /// En konverteringstjänst svarar inte (kontroll före första konverteringen).
+    #[error("{0}")]
+    Unavailable(String),
 }
 
 fn io_err(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> PipelineError {
@@ -279,6 +282,7 @@ enum Reason {
     Reconvert,
     Moved,
     Retry,
+    NowSupported,
 }
 
 impl Reason {
@@ -290,8 +294,24 @@ impl Reason {
             Reason::Reconvert => "output changed or missing",
             Reason::Moved => "target path changed",
             Reason::Retry => "retry after failure",
+            Reason::NowSupported => "converter now available",
         }
     }
+}
+
+/// Omkonverteringsregeln för `unsupported`: ett dokument som blev `unsupported` utan
+/// att någon riktig konverterare försökt (ingen `backend` i posten, t.ex. från en
+/// platshållare eller en äldre version) konverteras om när routern nu väljer en väg
+/// vars konverterare är tillgänglig ([`crate::converters::Converter::available`]).
+/// Dokument som en riktig konverterare (t.ex. Docling med 422) har avvisat har
+/// `backend` satt och konverteras bara om när källan ändras eller med `--force`.
+fn now_supported(doc: &DocRecord, entry: &CrawlEntry, converters: &ConverterRegistry) -> bool {
+    if doc.status != DocStatus::Unsupported || doc.backend.is_some() {
+        return false;
+    }
+    let head = read_head(&entry.abs_path).unwrap_or_default();
+    let route = router::route_for(&entry.source_path, &head).route;
+    route != Route::Unsupported && converters.get(route).available()
 }
 
 /// En fil som ska konverteras.
@@ -511,6 +531,7 @@ pub async fn run(
             }
             Some(d) if reconvert.contains(&d.key) => Some(Reason::Reconvert),
             Some(d) if d.status == DocStatus::Failed => Some(Reason::Retry),
+            Some(d) if now_supported(d, &entry, &services.converters) => Some(Reason::NowSupported),
             Some(d) if d.source_size == entry.size && d.source_mtime == mtime => None,
             Some(d) => {
                 let hash = fsio::sha256_file(&entry.abs_path);
@@ -590,6 +611,28 @@ pub async fn run(
     let Some(store) = store.as_mut() else {
         return Err(PipelineError::Layout("index store not open".into()));
     };
+
+    // Kontroll av konverteringstjänsterna innan något skrivs (bara om någon fil ska
+    // till en riktig konverterare).
+    let needs_converter = works.iter().any(|w| {
+        let head = read_head(&w.entry.abs_path).unwrap_or_default();
+        router::route_for(&w.entry.source_path, &head).route != Route::Unsupported
+    });
+    if needs_converter {
+        let mut checked: Vec<&str> = Vec::new();
+        let mut routes = vec![Route::Native];
+        if config.vlm.enabled {
+            routes.push(Route::Vlm);
+        }
+        for route in routes {
+            let conv = services.converters.get(route);
+            if checked.contains(&conv.name()) {
+                continue;
+            }
+            checked.push(conv.name());
+            conv.preflight().await.map_err(PipelineError::Unavailable)?;
+        }
+    }
 
     // Uppdatera mtime för oförändrade filer (långsam väg).
     if !touches.is_empty() {
@@ -944,7 +987,7 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     // Omroutning: skannad PDF → VLM (om påslagen).
     let policy = RoutePolicy {
         vlm_enabled: env.config.vlm.enabled,
-        ..RoutePolicy::default()
+        min_chars_per_page: env.config.vlm.min_chars_per_page,
     };
     if let Some(new_route) = router::refine_route(&doc, &policy) {
         let vlm_opts = ConvertOptions::from_config(&env.config, new_route);

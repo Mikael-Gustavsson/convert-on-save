@@ -1,7 +1,628 @@
-//! Adapter mot Docling.
+//! Adapter mot Docling (FR-08).
 //!
 //! Kapslar skillnaderna mellan `docling-rs-serve` (backend `rs`, native-routen
 //! `POST /v1/convert`) och Python-`docling-serve` (backend `py`, `POST /v1/convert/file`)
-//! så att resten av koden ser en och samma modell av DoclingDocument.
+//! så att resten av koden ser en och samma modell av DoclingDocument ([`schema`]), som
+//! [`mapper`] gör om till block i mellanmodellen.
 //!
-//! Implementeras i WP5.
+//! **Anrop (`rs`):** multipart-delen `file` med ett ASCII-namn som behåller ändelsen
+//! (`input.pdf`; Docling väljer format på ändelsen), samt `to=json`, `images=embedded`,
+//! `do_picture_classification`, `do_picture_ocr`, `ocr_engine`, `ocr_lang`,
+//! `document_timeout` och `pipeline=vlm` på VLM-vägen (VLM-endpointen är låst på
+//! serversidan i `compose.yaml`).
+//!
+//! **Anrop (`py`):** multipart-delen `files`, `to_formats=json`,
+//! `image_export_mode=embedded`, `do_ocr=true`, `ocr_engine`, `ocr_lang`,
+//! `do_picture_classification`, `document_timeout` och `pipeline=vlm` (serverns
+//! standardpreset `DOCLING_SERVE_DEFAULT_VLM_PRESET` väljer modell). Svaret är
+//! `{"document":{"json_content":…},"status":…,"errors":[…]}`.
+//!
+//! **Fel:** 415/422 från `rs` (okänt format) och `status: skipped` från `py` blir
+//! [`DoclingError::Unsupported`] (dokumentet får status `unsupported` med orsak). Övriga
+//! 4xx/5xx och `status: failure` blir [`DoclingError::Failed`] (status `failed`, försöks
+//! igen nästa körning). Anslutningsfel och 429/502/503/504 försöks om med backoff
+//! ([`crate::clients::http`]). `X-Docling-Status: partial_success` (rs) och
+//! `status: partial_success` (py) ger status `partial`.
+//!
+//! **Fristående bilder** (PNG, JPEG, TIFF, BMP, WebP, GIF): Docling ger bara OCR-text i
+//! `texts[]`. Dokumentet blir ett enda bildblock med **källfilens egna byte** (beslut:
+//! fristående bilder behåller sitt format) och all text som bildtext; texten upprepas
+//! inte som stycken. **Flersidig TIFF:** Docling konverterar bara första sidan, så
+//! `docmirror` delar upp filen själv ([`crate::images::multipage`]), skickar varje sida
+//! som PNG och skriver `page=`-markör + ett bildblock (PNG för sidan) per sida.
+
+pub mod mapper;
+pub mod schema;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use reqwest::multipart::{Form, Part};
+use thiserror::Error;
+
+use self::mapper::MapOptions;
+use self::schema::{ConvertDocumentResponse, DoclingDocument, ErrorBody};
+use crate::clients::http::{HttpError, HttpService, error_chain};
+use crate::config::{Config, DoclingBackend};
+use crate::converters::{BoxFuture, ConvertError, ConvertOptions, Converter, SourceFile};
+use crate::model::{
+    Block, ConvertedDocument, Counts, DocStatus, ImageBlock, ImageData, Location, Route,
+};
+
+/// Fel från Docling.
+#[derive(Debug, Error)]
+pub enum DoclingError {
+    /// Formatet stöds inte av Docling (permanent).
+    #[error("unsupported by Docling: {0}")]
+    Unsupported(String),
+    /// Konverteringen misslyckades.
+    #[error("{0}")]
+    Failed(String),
+    /// Tjänsten kunde inte nås eller svarade inte i tid.
+    #[error(transparent)]
+    Http(#[from] HttpError),
+}
+
+/// En konverteringsbegäran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConvertRequest {
+    /// Filens byte.
+    pub bytes: Vec<u8>,
+    /// Ändelse utan punkt (bestämmer formatet i Docling), t.ex. `pdf`.
+    pub extension: String,
+    /// VLM-vägen (`pipeline=vlm`).
+    pub vlm: bool,
+    /// OCR-motor.
+    pub ocr_engine: String,
+    /// OCR-språk.
+    pub ocr_lang: String,
+    /// Bild-OCR.
+    pub picture_ocr: bool,
+    /// Bildklassificering.
+    pub picture_classification: bool,
+}
+
+impl ConvertRequest {
+    /// Begäran för en fil med inställningar ur [`ConvertOptions`].
+    pub fn new(bytes: Vec<u8>, extension: &str, opts: &ConvertOptions) -> Self {
+        Self {
+            bytes,
+            extension: extension.to_owned(),
+            vlm: opts.route == Route::Vlm,
+            ocr_engine: opts.ocr_engine.clone(),
+            ocr_lang: opts.ocr_lang.clone(),
+            picture_ocr: opts.picture_ocr,
+            picture_classification: opts.picture_classification,
+        }
+    }
+
+    /// Filnamnet som skickas: `input.<ändelse>` (ASCII, behåller formatet).
+    pub fn file_name(&self) -> String {
+        let ext: String = self
+            .extension
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if ext.is_empty() {
+            "input".to_owned()
+        } else {
+            format!("input.{ext}")
+        }
+    }
+}
+
+/// Ett lyckat svar.
+#[derive(Debug, Clone)]
+pub struct DoclingResponse {
+    /// Dokumentet.
+    pub document: DoclingDocument,
+    /// Orsak när Docling bara gav ett delresultat.
+    pub partial: Option<String>,
+}
+
+/// Klient mot Docling (`rs` eller `py`).
+#[derive(Debug, Clone)]
+pub struct DoclingClient {
+    http: HttpService,
+    backend: DoclingBackend,
+    base_url: String,
+    document_timeout_secs: u64,
+}
+
+fn yes_no(b: bool) -> &'static str {
+    if b { "true" } else { "false" }
+}
+
+impl DoclingClient {
+    /// Klient ur konfigurationen (`[docling]`, `[http]`).
+    pub fn from_config(config: &Config) -> Result<Self, HttpError> {
+        let http = HttpService::new(
+            "docling",
+            &config.http,
+            Duration::from_secs(config.docling.timeout_secs),
+            config.docling.max_concurrency,
+        )?;
+        Ok(Self::new(
+            http,
+            config.docling.backend,
+            &config.docling.url,
+            config.docling.document_timeout_secs,
+        ))
+    }
+
+    /// Klient med given HTTP-tjänst.
+    pub fn new(
+        http: HttpService,
+        backend: DoclingBackend,
+        base_url: &str,
+        document_timeout_secs: u64,
+    ) -> Self {
+        Self {
+            http,
+            backend,
+            base_url: base_url.trim_end_matches('/').to_owned(),
+            document_timeout_secs,
+        }
+    }
+
+    /// Backend.
+    pub fn backend(&self) -> DoclingBackend {
+        self.backend
+    }
+
+    /// `rs` eller `py`.
+    pub fn backend_name(&self) -> &'static str {
+        match self.backend {
+            DoclingBackend::Rs => "rs",
+            DoclingBackend::Py => "py",
+        }
+    }
+
+    /// Kontrollerar att Docling svarar och är redo (`GET /ready` för `rs`,
+    /// `GET /health` för `py`). Anslutningsfel och 503 (uppvärmning) försöks om enligt
+    /// `[http]`.
+    pub async fn ready(&self) -> Result<(), DoclingError> {
+        let path = match self.backend {
+            DoclingBackend::Rs => "/ready",
+            DoclingBackend::Py => "/health",
+        };
+        let url = format!("{}{path}", self.base_url);
+        let resp = self
+            .http
+            .send(&url, |c| c.get(&url).timeout(Duration::from_secs(10)))
+            .await?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(DoclingError::Failed(format!(
+                "Docling at {} is not ready: HTTP {}",
+                self.base_url,
+                resp.status().as_u16()
+            )))
+        }
+    }
+
+    /// Konverterar en fil till DoclingDocument.
+    pub async fn convert(&self, req: &ConvertRequest) -> Result<DoclingResponse, DoclingError> {
+        match self.backend {
+            DoclingBackend::Rs => self.convert_rs(req).await,
+            DoclingBackend::Py => self.convert_py(req).await,
+        }
+    }
+
+    fn file_part(req: &ConvertRequest) -> Part {
+        let part = Part::bytes(req.bytes.clone()).file_name(req.file_name());
+        match part.mime_str("application/octet-stream") {
+            Ok(p) => p,
+            Err(_) => Part::bytes(req.bytes.clone()).file_name(req.file_name()),
+        }
+    }
+
+    async fn convert_rs(&self, req: &ConvertRequest) -> Result<DoclingResponse, DoclingError> {
+        let url = format!("{}/v1/convert", self.base_url);
+        let timeout = self.document_timeout_secs.to_string();
+        let resp = self
+            .http
+            .send(&url, |c| {
+                let mut form = Form::new()
+                    .part("file", Self::file_part(req))
+                    .text("to", "json")
+                    .text("images", "embedded")
+                    .text(
+                        "do_picture_classification",
+                        yes_no(req.picture_classification),
+                    )
+                    .text("do_picture_ocr", yes_no(req.picture_ocr))
+                    .text("ocr_engine", req.ocr_engine.clone())
+                    .text("ocr_lang", req.ocr_lang.clone())
+                    .text("document_timeout", timeout.clone());
+                if req.vlm {
+                    form = form.text("pipeline", "vlm");
+                }
+                c.post(&url).multipart(form)
+            })
+            .await?;
+        let status = resp.status();
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        let partial = header("x-docling-status")
+            .filter(|s| s.eq_ignore_ascii_case("partial_success"))
+            .map(|_| {
+                header("x-docling-errors")
+                    .unwrap_or_else(|| "Docling gav bara ett delresultat".to_owned())
+            });
+        let body = resp.bytes().await.map_err(|e| HttpError::Request {
+            service: "docling".to_owned(),
+            message: error_chain(&e),
+        })?;
+        if !status.is_success() {
+            return Err(error_for_status(status, &body, DoclingBackend::Rs));
+        }
+        let value: serde_json::Value = serde_json::from_slice(&body)
+            .map_err(|e| DoclingError::Failed(format!("Docling returned invalid JSON: {e}")))?;
+        let document = if let Some(results) = value.get("results").and_then(|r| r.as_array()) {
+            // Batchsvar (t.ex. ett arkiv): ett dokument per fil, vilket inte går att
+            // spegla som en .md per källfil.
+            return Err(DoclingError::Unsupported(format!(
+                "Docling svarade med {} dokument (arkiv eller batch); arkiv stöds inte",
+                results.len()
+            )));
+        } else {
+            serde_json::from_value::<DoclingDocument>(value).map_err(|e| {
+                DoclingError::Failed(format!("Docling returned an unexpected document: {e}"))
+            })?
+        };
+        Ok(DoclingResponse { document, partial })
+    }
+
+    async fn convert_py(&self, req: &ConvertRequest) -> Result<DoclingResponse, DoclingError> {
+        let url = format!("{}/v1/convert/file", self.base_url);
+        let timeout = self.document_timeout_secs.to_string();
+        let resp = self
+            .http
+            .send(&url, |c| {
+                let mut form = Form::new()
+                    .part("files", Self::file_part(req))
+                    .text("to_formats", "json")
+                    .text("image_export_mode", "embedded")
+                    .text("do_ocr", "true")
+                    .text("ocr_engine", req.ocr_engine.clone())
+                    .text("ocr_lang", req.ocr_lang.clone())
+                    .text(
+                        "do_picture_classification",
+                        yes_no(req.picture_classification),
+                    )
+                    .text("document_timeout", timeout.clone());
+                if req.vlm {
+                    form = form.text("pipeline", "vlm");
+                }
+                c.post(&url).multipart(form)
+            })
+            .await?;
+        let status = resp.status();
+        let body = resp.bytes().await.map_err(|e| HttpError::Request {
+            service: "docling".to_owned(),
+            message: error_chain(&e),
+        })?;
+        if !status.is_success() {
+            return Err(error_for_status(status, &body, DoclingBackend::Py));
+        }
+        parse_py_response(&body)
+    }
+}
+
+/// Tolkar svaret från `POST /v1/convert/file` (Python-`docling-serve` och compat-routen).
+pub fn parse_py_response(body: &[u8]) -> Result<DoclingResponse, DoclingError> {
+    let resp: ConvertDocumentResponse = serde_json::from_slice(body)
+        .map_err(|e| DoclingError::Failed(format!("Docling returned invalid JSON: {e}")))?;
+    let errors = resp
+        .errors
+        .iter()
+        .map(|e| e.error_message.trim())
+        .filter(|e| !e.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    match resp.status.as_str() {
+        "failure" => {
+            return Err(DoclingError::Failed(if errors.is_empty() {
+                "Docling could not convert the document".to_owned()
+            } else {
+                errors
+            }));
+        }
+        "skipped" => {
+            return Err(DoclingError::Unsupported(if errors.is_empty() {
+                "Docling hoppade över dokumentet".to_owned()
+            } else {
+                errors
+            }));
+        }
+        _ => {}
+    }
+    let partial = (resp.status == "partial_success").then(|| {
+        if errors.is_empty() {
+            "Docling gav bara ett delresultat".to_owned()
+        } else {
+            errors.clone()
+        }
+    });
+    let document = resp
+        .document
+        .and_then(|d| d.json_content)
+        .ok_or_else(|| DoclingError::Failed("Docling returned no json_content".to_owned()))?;
+    Ok(DoclingResponse { document, partial })
+}
+
+/// Felet för ett svar som inte är 2xx.
+pub fn error_for_status(status: StatusCode, body: &[u8], backend: DoclingBackend) -> DoclingError {
+    let message = serde_json::from_slice::<ErrorBody>(body)
+        .ok()
+        .map(|e| e.message())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| {
+            String::from_utf8_lossy(body)
+                .chars()
+                .take(500)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        });
+    let code = status.as_u16();
+    let unsupported = match backend {
+        DoclingBackend::Rs => matches!(code, 415 | 422),
+        // FastAPI använder 422 för valideringsfel i optionerna, inte för okänt format.
+        DoclingBackend::Py => code == 415,
+    };
+    if unsupported {
+        DoclingError::Unsupported(message)
+    } else {
+        DoclingError::Failed(format!("Docling svarade HTTP {code}: {message}"))
+    }
+}
+
+/// Filtyper som är fristående rasterbilder.
+pub const RASTER_TYPES: &[&str] = &["png", "jpeg", "tiff", "bmp", "webp", "gif"];
+
+/// Ändelsen som skickas till Docling för en filtyp.
+pub fn extension_for(filetype: &str) -> &str {
+    match filetype {
+        "jpeg" => "jpg",
+        other => other,
+    }
+}
+
+/// Konverterare som använder Docling, för native- eller VLM-vägen.
+#[derive(Debug, Clone)]
+pub struct DoclingConverter {
+    client: Arc<DoclingClient>,
+    name: String,
+    map: MapOptions,
+}
+
+impl DoclingConverter {
+    /// En konverterare för `route` (`Native` eller `Vlm`; vägen styr `pipeline=vlm`
+    /// tillsammans med [`ConvertOptions::route`]).
+    pub fn new(client: Arc<DoclingClient>, route: Route, map: MapOptions) -> Self {
+        let name = format!(
+            "docling-{}{}",
+            client.backend_name(),
+            if route == Route::Vlm { "-vlm" } else { "" }
+        );
+        Self { client, name, map }
+    }
+
+    fn versions(&self, doc: &DoclingDocument) -> BTreeMap<String, String> {
+        let mut v = BTreeMap::new();
+        if !doc.version.is_empty() {
+            v.insert("docling_document".to_owned(), doc.version.clone());
+        }
+        v
+    }
+
+    async fn convert_document(
+        &self,
+        file: &SourceFile,
+        opts: &ConvertOptions,
+        bytes: Vec<u8>,
+    ) -> Result<ConvertedDocument, ConvertError> {
+        let req = ConvertRequest::new(bytes, extension_for(&file.filetype), opts);
+        let resp = match self.client.convert(&req).await {
+            Ok(r) => r,
+            Err(DoclingError::Unsupported(msg)) => {
+                return Ok(self.unsupported(file, &msg));
+            }
+            Err(e) => return Err(ConvertError::Failed(failure_reason(&e))),
+        };
+        let mapped = mapper::map_document(&resp.document, &file.filetype, &self.map);
+        Ok(ConvertedDocument {
+            filetype: file.filetype.clone(),
+            route: opts.route,
+            backend: self.client.backend_name().to_owned(),
+            status: if resp.partial.is_some() {
+                DocStatus::Partial
+            } else {
+                DocStatus::Ok
+            },
+            status_reason: resp.partial,
+            counts: mapped.counts,
+            title: mapped.title,
+            blocks: mapped.blocks,
+            versions: self.versions(&resp.document),
+        })
+    }
+
+    fn unsupported(&self, file: &SourceFile, msg: &str) -> ConvertedDocument {
+        let mut d = ConvertedDocument::unsupported(
+            &file.filetype,
+            format!("Docling kan inte läsa filen ({msg})"),
+        );
+        // Backenden sätts så att omkonverteringsregeln vet att en riktig konverterare
+        // redan har försökt (se `pipeline`).
+        d.backend = self.client.backend_name().to_owned();
+        d
+    }
+
+    /// Text och klass för en bild (en sida). Kunde Docling inte läsa bilden står
+    /// orsaken i `problem`; anslutningsfel ger `Err` (dokumentet blir `failed` och
+    /// försöks igen nästa körning).
+    async fn image_text(
+        &self,
+        bytes: Vec<u8>,
+        extension: &str,
+        opts: &ConvertOptions,
+    ) -> Result<PageText, ConvertError> {
+        let req = ConvertRequest::new(bytes, extension, opts);
+        match self.client.convert(&req).await {
+            Ok(resp) => Ok(PageText {
+                text: Some(mapper::all_text(&resp.document, &self.map)).filter(|t| !t.is_empty()),
+                class: mapper::first_classification(&resp.document),
+                problem: resp.partial,
+            }),
+            Err(e @ DoclingError::Http(_)) => Err(ConvertError::Failed(failure_reason(&e))),
+            Err(e) => Ok(PageText {
+                text: None,
+                class: None,
+                problem: Some(e.to_string()),
+            }),
+        }
+    }
+
+    async fn convert_image(
+        &self,
+        file: &SourceFile,
+        opts: &ConvertOptions,
+        bytes: Vec<u8>,
+    ) -> Result<ConvertedDocument, ConvertError> {
+        let mut doc = ConvertedDocument::empty(&file.filetype, opts.route, DocStatus::Ok, None);
+        doc.backend = self.client.backend_name().to_owned();
+        let mut problems = Vec::new();
+
+        let pages = if file.filetype == "tiff" {
+            match crate::images::multipage::split_tiff(&bytes) {
+                Ok(p) if p.len() > 1 => Some(p),
+                Ok(_) => None,
+                Err(e) => {
+                    tracing::warn!(source_path = file.source_path, error = %e, "cannot split TIFF; converting it whole");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        match pages {
+            Some(pages) => {
+                doc.counts = Counts {
+                    pages: Some(u32::try_from(pages.len()).unwrap_or(u32::MAX)),
+                    ..Counts::default()
+                };
+                for (n, png) in pages.into_iter().enumerate() {
+                    let page = u32::try_from(n + 1).unwrap_or(u32::MAX);
+                    let PageText {
+                        text,
+                        class,
+                        problem,
+                    } = self.image_text(png.clone(), "png", opts).await?;
+                    problems.extend(problem.map(|p| format!("sida {page}: {p}")));
+                    doc.blocks.push(Block::Loc(Location::Page(page)));
+                    doc.blocks.push(Block::Image(ImageBlock {
+                        data: ImageData {
+                            bytes: png,
+                            mime: "image/png".to_owned(),
+                        },
+                        caption: None,
+                        text,
+                        classification: class,
+                    }));
+                }
+            }
+            None => {
+                let PageText {
+                    text,
+                    class,
+                    problem,
+                } = self
+                    .image_text(bytes.clone(), extension_for(&file.filetype), opts)
+                    .await?;
+                problems.extend(problem);
+                doc.blocks.push(Block::Image(ImageBlock {
+                    data: ImageData {
+                        bytes,
+                        mime: format!("image/{}", file.filetype),
+                    },
+                    caption: None,
+                    text,
+                    classification: class,
+                }));
+            }
+        }
+        if !problems.is_empty() {
+            doc.status = DocStatus::Partial;
+            doc.status_reason = Some(format!(
+                "texten i bilden kunde inte läsas: {}",
+                problems.join("; ")
+            ));
+        }
+        Ok(doc)
+    }
+}
+
+/// Text i en bild (sida).
+struct PageText {
+    text: Option<String>,
+    class: Option<String>,
+    problem: Option<String>,
+}
+
+/// Orsak (svenska) för ett misslyckat anrop.
+fn failure_reason(e: &DoclingError) -> String {
+    match e {
+        DoclingError::Http(h) => format!("Docling kunde inte nås: {h}"),
+        other => other.to_string(),
+    }
+}
+
+impl Converter for DoclingConverter {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn preflight(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            self.client.ready().await.map_err(|e| {
+                format!(
+                    "Docling ({}) is not reachable or not ready: {e}. Start it first, e.g. `docker compose --profile cpu up -d docling`.",
+                    self.client.backend_name()
+                )
+            })
+        })
+    }
+
+    fn convert<'a>(
+        &'a self,
+        file: &'a SourceFile,
+        opts: &'a ConvertOptions,
+    ) -> BoxFuture<'a, Result<ConvertedDocument, ConvertError>> {
+        Box::pin(async move {
+            let path = file.abs_path.clone();
+            let bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
+                .await
+                .map_err(|e| ConvertError::Failed(format!("internt fel vid läsning: {e}")))??;
+            if RASTER_TYPES.contains(&file.filetype.as_str()) {
+                self.convert_image(file, opts, bytes).await
+            } else {
+                self.convert_document(file, opts, bytes).await
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

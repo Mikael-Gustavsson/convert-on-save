@@ -18,26 +18,40 @@ use std::sync::Arc;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use thiserror::Error;
 
+use crate::clients::docling::mapper::MapOptions;
+use crate::clients::docling::{DoclingClient, DoclingConverter};
 use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
-use crate::converters::{ConverterRegistry, UnsupportedConverter};
+use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
 use crate::images::RasterProcessor;
+use crate::model::Route;
 use crate::pipeline::{self, RunOptions, Services};
 
-/// Orsak som platshållarkonverteraren skriver tills Docling-klienten finns (WP5).
-pub const PLACEHOLDER_REASON: &str = "docling-klient saknas (WP5)";
-
-/// Konverterare och bildflöde för `convert`. Native och VLM är platshållare
-/// ([`UnsupportedConverter`]) tills WP5/WP6 registrerar Docling-klienterna här.
-pub fn default_services(_config: &Config) -> Services {
-    let placeholder = Arc::new(UnsupportedConverter::with_reason(PLACEHOLDER_REASON));
-    Services {
+/// Konverterare och bildflöde för `convert`: Docling (backend enligt `docling.backend`)
+/// för native-vägen och, om VLM är påslagen, samma klient med `pipeline=vlm` för
+/// VLM-vägen. Med `--no-vlm` är VLM-vägen en [`UnsupportedConverter`] (routern väljer
+/// den då aldrig).
+pub fn default_services(config: &Config) -> anyhow::Result<Services> {
+    let client = Arc::new(DoclingClient::from_config(config)?);
+    let map = MapOptions {
+        skip_page_furniture: config.docling.skip_page_furniture,
+    };
+    let native: Arc<dyn Converter> =
+        Arc::new(DoclingConverter::new(client.clone(), Route::Native, map));
+    let vlm: Arc<dyn Converter> = if config.vlm.enabled {
+        Arc::new(DoclingConverter::new(client, Route::Vlm, map))
+    } else {
+        Arc::new(UnsupportedConverter::with_reason(
+            "VLM-vägen är avstängd (--no-vlm)",
+        ))
+    };
+    Ok(Services {
         converters: ConverterRegistry {
-            native: placeholder.clone(),
-            vlm: placeholder,
+            native,
+            vlm,
             unsupported: Arc::new(UnsupportedConverter::new()),
         },
         images: Arc::new(RasterProcessor),
-    }
+    })
 }
 
 /// Fel som hör till CLI-lagret.
@@ -243,7 +257,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 force_svg: args.force_svg,
                 prune: args.prune,
             };
-            let summary = pipeline::run_blocking(&opts, &config, &default_services(&config))?;
+            let summary = pipeline::run_blocking(&opts, &config, &default_services(&config)?)?;
             match log_format {
                 LogFormat::Json => println!("{}", serde_json::json!({ "summary": summary })),
                 LogFormat::Text => print!("{}", summary.to_human()),

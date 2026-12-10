@@ -53,7 +53,9 @@ expand_ligatures = true         # "ﬁ" -> "fi"
 remove_soft_hyphens = true      # U+00AD
 remove_zero_width = true        # U+200B m.fl.
 join_paragraph_lines = true     # ett stycke per rad
-dehyphenate = true              # "doku-" + "ment" -> "dokument" där det är säkert
+# "doku- ment" -> "dokument" (gemen-bindestreck-blanksteg-gemen), men inte före
+# och/eller/samt/respektive/resp/till/som/men/utan ("för- och nackdelar").
+dehyphenate = true
 join_table_cell_lines = true    # radbrytningar i tabellceller slås ihop
 
 [images]
@@ -89,6 +91,7 @@ ocr_engine = "tesseract"
 ocr_lang = "swe"
 picture_classification = true  # Doclings bildklassificerare (26 klasser)
 picture_ocr = true             # text i bilder blir sökbar text i .md
+skip_page_furniture = true     # hoppa över sidhuvud och sidfot (page_header/page_footer)
 
 [vlm]
 # VLM-vägen (Granite Docling V2 i granite-vlm). Flagga: --no-vlm / DOCMIRROR_NO_VLM.
@@ -105,6 +108,9 @@ max_tokens = 8192
 url = "http://granite-vlm:8000/v1"
 timeout_secs = 600
 max_concurrency = 4
+# En PDF med färre icke-blanka tecken per sida än så här på native-vägen räknas som
+# skannad och går om till VLM-vägen (om den är påslagen).
+min_chars_per_page = 50
 
 [svg]
 # Vektorisering med Unlimited-SVG i svg-worker. Flagga: --no-svg / DOCMIRROR_NO_SVG.

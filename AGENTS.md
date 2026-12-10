@@ -36,14 +36,15 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 | `router` | native / VLM / unsupported, omroutning av skannat (`refine_route`) | 4, 6 |
 | `model` | Mellanmodellen `ConvertedDocument` (block, lägen, bilder) som alla konverterare ger | 4 |
 | `converters` | `Converter`-trait, `ConverterRegistry`, `UnsupportedConverter`, `MockConverter` | 4, 5, 6 |
-| `text` | Textnormalisering (`normalize`); NFC i WP4, övriga regler WP5 | 4, 5 |
+| `text` | Textnormalisering (`normalize`, `paragraph`, `table_cell`, `dehyphenate`), varje regel styrs av `[normalize]` | 4, 5 |
 | `writer` | Atomisk skrivning, frontmatter, källrad, markörer, bildtextblock, relativa länkar | 4, 5 |
 | `pipeline` | `convert`: index, avstämning, crawl, beslut, samtidig konvertering, borttagning, sammanfattning | 4 |
 | `invariants` | `invariants::check(dst)`: kontroll av `DST`-invarianterna (tester, release-kontroll) | 4 |
 | `logging` | `tracing` till stdout och körlogg `<state>/logs/run-<tid>.jsonl` | 4 |
-| `clients::docling` | Adapter `rs`/`py` mot Docling | 5 |
+| `clients::http` | Gemensamt HTTP-lager: reqwest (rustls/ring), tidsgräns, omförsök med backoff, semafor per tjänst | 5 |
+| `clients::docling` | Klient `rs`/`py` mot Docling, `DoclingConverter` (native och VLM), hälsokontroll; `schema` (serde-modell av DoclingDocument), `mapper` (DoclingDocument → mellanmodellen) | 5 |
 | `clients::svg` | Klient mot `svg-worker` | 7 |
-| `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup); klassificering och SVG i WP7 | 4, 7 |
+| `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup), `multipage` (flersidig TIFF → PNG per sida); klassificering och SVG i WP7 | 4, 5, 7 |
 | `svg_validate` | XML-validering, `<svg>`-rot, storleksgräns | 7 |
 | `evaluate` | Rapport, `resvg`-rendering, sök- och spårbarhetstest | 8 |
 
@@ -146,6 +147,15 @@ docker compose --profile cpu run --rm docmirror-cpu evaluate
 docker compose --profile gpu config -q
 ```
 
+Integrationstester mot riktig `docling-rs-serve` (CPU) är `#[ignore]` och heter `docling_live_*`; tjänsten `itest` startar `docling` (profilen `dev`) och kör dem:
+
+```sh
+docker compose --profile dev run --rm itest   # cargo test -- --ignored docling_live, DOCLING_URL=http://docling:5001
+docker compose --profile dev down             # stoppar docling igen
+```
+
+Invarianterna för ett befintligt `DST` (t.ex. efter en körning med runtime-avbilden) kontrolleras med `docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test cargo test --locked --test docling_live -- --ignored check_dst_from_env`.
+
 GPU-beroende integrationstester är `#[ignore]` och körs uttryckligen på en GPU-maskin, t.ex. `docker compose --profile dev run --rm test cargo test --locked -- --ignored` mot startade GPU-tjänster.
 
 ### Konfiguration
@@ -223,7 +233,7 @@ Implementationsval i WP4 (2026-12-10):
 - **Mellanmodell (`model`)** enligt WP4-beskrivningen, med två avvikelser: bildblocket är `Block::Image(ImageBlock)` (egen struct, så att bilder kan itereras och skickas vidare), och `ProcessedImage` har `asset: Option<AssetRecord>` och `link_target_path: Option<String>` (överhoppade/misslyckade bilder har ingen asset). `model::Route` har `Unsupported`; i index och frontmatter blir den `route: null`.
 - **Dedup under samtidig körning:** `AssetLookup::remember` returnerar det gällande assetet för en bild-SHA; förlorar en uppgift kapplöpningen tar den bort sin egen fil och länkar till vinnarens. Ett återanvänt asset vars fil saknas skrivs om på samma sökväg.
 - **Inkrementellt:** storlek + mtime (sekundupplösning, RFC 3339) är snabb väg. Vid avvikelse jämförs SHA-256; är innehållet oförändrat uppdateras bara `source_mtime`/`source_size` i `doc`-posten (frontmatter i `.md` behåller den gamla mtime), så att nästa körning tar snabba vägen. Dokument med status `failed` försöks alltid igen; `unsupported` gör det inte.
-- **Platshållaren i `cli::default_services`:** native och VLM är `UnsupportedConverter` med orsaken `docling-klient saknas (WP5)`. Sådana dokument räknas som oförändrade vid omkörning. **WP5 ska konvertera om dokument vars `status_reason` är platshållaren** (eller dokumentera att första körningen efter uppgraderingen kräver `--force`).
+- **Platshållaren i `cli::default_services`:** native och VLM var `UnsupportedConverter` med orsaken `docling-klient saknas (WP5)`. Löst i WP5 med en allmän omkonverteringsregel (se nedan), inte med strängjämförelse.
 - **Omroutning:** en PDF med färre än 50 icke-blanka tecken per sida på native-vägen går om till VLM när VLM är påslagen; misslyckas VLM behålls native-resultatet med status `partial`. Utan VLM gäller native med OCR (Tesseract `swe`).
 - **Borttagning:** undantagna källor (`exclude`, markörfil) tas alltid bort: `doc`-post först (journal), sedan `.md` och tomma speglade kataloger, och assets som bara de använde. `--prune` tar bort försvunna källor och alla assets utan referenser. Asset-poster vars fil saknas och som inte refereras tas alltid bort. En `.md` utan post tas bort med `--prune` eller om den hör till en undantagen sökväg; annars skrivs den över om den är ett planerat mål.
 - **Källraden** har länkmålet inom `<…>` (`[namn](<url>)`), så att reserven `source_path` med mellanslag också blir en giltig länk; `<`/`>` i den kodas. Länktexten escapar bara `\ [ ]` så att filnamnet förblir sökbart. Saknade antal utelämnas; `1 sida`/`1 bild` i singular.
@@ -233,9 +243,27 @@ Implementationsval i WP4 (2026-12-10):
 - **Torrkörning** läser index och journal utan att öppna journalen för skrivning; varken `DST` eller `state_dir` skapas eller ändras, och körloggen skrivs inte.
 - **`.dockerignore`** undantar `!tests/fixtures/**/*.md`, eftersom korpusen har en `.md`-källfil som testerna i `--target test` behöver.
 
+Implementationsval i WP5 (2026-12-10):
+
+- **Nya crates:** `reqwest` 0.13 (`default-features = false`, `rustls-no-provider` + `multipart`) och `rustls` 0.23 med bara `ring`: ingen OpenSSL och ingen `aws-lc-rs` (stort C-bibliotek), så det statiska musl-bygget `FROM scratch` fungerar (runtime-avbilden är 9,7 MB). `ring::default_provider` är markerad som föråldrad (saknar post-kvant-nyckelutbyte); det accepteras eftersom tjänsterna nås med `http://` på det interna nätverket. `tiff` 0.11 (bara `fax`, `lzw`, `deflate`; ingen JPEG-i-TIFF) och `png` 0.18, båda rena Rust, för uppdelning av flersidig TIFF; `image` behövs inte. `wiremock` och `tokio`-funktionen `macros` bara som dev-beroenden (mock av Docling). `tokio` fick `time` (backoff) och `sync` (semafor). Ingen `base64`-crate: data-URI:er avkodas med egen kod (cirka 30 rader).
+- **TLS i `FROM scratch`:** avbilden saknar CA-certifikat. Då byggs klienten med en tom rotlista (rustls-platform-verifier vägrar annars att starta), så `https://` kräver att certifikat monteras och `SSL_CERT_FILE` sätts. `http://` påverkas inte.
+- **Omförsök:** anslutningsfel och HTTP 429/502/503/504 försöks om (högst `http.max_retries`, exponentiell backoff `backoff_initial_ms`…`backoff_max_ms`, `Retry-After` i sekunder respekteras upp till taket). **Avvikelse från "5xx":** HTTP 500 försöks inte om, eftersom docling-rs svarar 500 när själva konverteringen misslyckas (OpenAPI: "Conversion failed") och samma fil ger samma fel. En tidsgräns (`docling.timeout_secs`) försöks inte heller om. Semaforen (`docling.max_concurrency`) hålls per försök, inte under backoff.
+- **Felkartläggning:** `rs` 415/422 → `unsupported` med Doclings orsak; 400/413/500 → `failed` (försöks igen nästa körning). `py`: 415 och `status: skipped` → `unsupported`, 422 (FastAPI-validering) och `status: failure` → `failed`. `X-Docling-Status: partial_success`/`status: partial_success` → `partial` med `X-Docling-Errors` som orsak. Ett batchsvar `{"results":[…]}` (arkiv) → `unsupported`; arkiv routas ändå till `unsupported` innan Docling anropas.
+- **Hälsokontroll:** `Converter::preflight` körs efter crawl och beslut men innan något skrivs, bara om någon fil ska till en riktig konverterare (en körning utan ändringar kräver inte Docling). `rs`: `GET /ready` (503 under uppvärmning försöks om), `py`: `GET /health`. Fel avbryter körningen med kod 1 och ett meddelande om att starta `docling`.
+- **Omkonverteringsregel (ersätter WP4:s platshållare):** ett dokument med status `unsupported` **och utan `backend`** i `doc`-posten (ingen riktig konverterare har försökt) konverteras om när routern nu väljer en väg vars konverterare är tillgänglig (`Converter::available()`, `false` för `UnsupportedConverter`). Dokument som Docling avvisat (t.ex. 422) får `backend` satt och konverteras bara om vid ändrad källa eller `--force`, så att de inte försöks varje körning.
+- **Filnamn till Docling:** `input.<ändelse>` (ASCII; `jpeg` → `jpg`). Docling väljer format på ändelsen; originalnamnet finns redan i `docmirror`.
+- **Mappningen (`clients::docling::mapper`):** `title` → H1, `section_header` nivå *n* → H*n*+1 (som Doclings egen Markdown), `list`/`ordered_list` → en lista per grupp (nästlade plattas ut), `inline` → ett stycke, `code` → kod, övriga textetiketter (inkl. `footnote`, `formula`) → stycke. `caption` som en bild/tabell pekar på blir bildtext (bild) eller stycke före tabellen och upprepas inte. Innehållslagret `furniture` hoppas alltid över (HTML-titeln står annars två gånger); `page_header`/`page_footer` hoppas över med `docling.skip_page_furniture = true` (ny nyckel, standard). Bildtext = `meta.description.text`, annars texten i bildens barn. Tabellens första rad är rubrikrad om någon cell har `column_header`.
+- **Lägen:** `prov[0].page_no` → `page=` (PDF, TIFF) eller `slide=` (PPTX), XLSX → `sheet=` från grupper med etiketten `sheet`; DOCX/HTML/MD/CSV får inga markörer även om Docling skulle ge proveniens. Antal: `pages` för PDF/TIFF, `slides` för PPTX, `sheets` för XLSX; fristående enkelbilder får inget antal.
+- **Fristående bilder:** ett enda bildblock med källfilens egna byte och all OCR-text (`texts[]`, bildbeskrivningar, tabellrader) som bildtext; inga stycken. Kan Docling inte läsa bilden (t.ex. 422 för ett format) blir dokumentet `partial` med bilden kvar; anslutningsfel ger `failed`. **Flersidig TIFF** delas upp i `docmirror` (`images::multipage`): varje sida skickas som PNG, och `.md` får `page=N` + ett bildblock per sida med sidans PNG som asset (spec: "varje sida blir en egen asset"). En TIFF med en sida, eller en som inte går att avkoda (t.ex. JPEG-i-TIFF, palett), skickas hel och behåller sitt format.
+- **VLM:** samma klient med `pipeline=vlm` (`rs`) respektive `pipeline=vlm` och serverns standardpreset (`py`). Med `--no-vlm` är VLM-vägen en `UnsupportedConverter` (routern väljer den då aldrig). Tröskeln för omroutning är konfigurerbar: `vlm.min_chars_per_page = 50` (ny nyckel).
+- **Normalisering (`text`):** ordning: mjuka bindestreck, nollbreddstecken (U+200B–U+200D, U+2060, U+FEFF), ligaturer (`ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ`), NFC; för stycken, rubriker och listpunkter därefter ihopslagning av blanktecken till ett mellanslag (hårda mellanslag U+00A0/U+202F/U+2007 lämnas, de skiljer siffergrupper som `2 500`) och avstavning. **Avstavningsregeln:** `<bokstav><gemen>-` + exakt ett blanktecken/en radbrytning + ord som börjar med gemen slås ihop (`doku- ment` → `dokument`), **utom** när nästa ord är `och`, `eller`, `samt`, `respektive`, `resp`, `till`, `som`, `men`, `utan`, `plus` (och engelska `and`, `or`, `to`): svenska hängande bindestreck (`för- och nackdelar`). Ingen ihopslagning före versal/siffra eller efter enbokstavsord (`e- post`). Tabellceller blir en rad (`join_table_cell_lines`; avstängd skrivs `<br>`). Bildtext behåller sina rader.
+- **Compose:** `docling` har även profilen `dev` så att `itest` kan bero på den. `itest` ligger på `backend` (för `docling`) och `default` (crates.io); `backend` förblir internt.
+- **Resultat mot korpusen (CPU, native, Tesseract `swe`, ingen VLM/SVG):** alla 25 frågor i `questions.jsonl` hittas med rätt läge (text 12/12, table 5/5, image-text 4/4, ocr 4/4), även `q23` (TIFF sida 2) tack vare uppdelningen. Andra körningen konverterar 0 filer.
+
 Öppna frågor:
 
 - transformers-version i `vllm/vllm-openai:v0.35.0` (kräver ≥ 5.23.0 för Granite Docling V2); kontrolleras på GPU-maskin.
 - Svensk kvalitet i Granite Docling V2 (svenska saknas i modellkortets språklista).
 - Om `ocr_lang = "swe+eng"` fungerar i docling-rs (bara `swe` är verifierat).
+- `py`-backenden är testad mot mock och compat-fixturen, inte mot en körande `docling-serve` (profilen `docling-py`); särskilt `ocr_lang` (Tesseract-kod `swe` mot BCP-47 `sv`) och VLM-preset behöver verifieras.
 - Bildklassificering saknas för DOCX-bilder i docling-rs; heuristik i `docmirror` krävs (WP7).

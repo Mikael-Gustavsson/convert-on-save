@@ -14,10 +14,10 @@
 //! källfil då inte går att upprätthålla (se `tests/fixtures/README.md`).
 //!
 //! **Omroutning ([`refine_route`])** efter native-konvertering: en PDF (eller annan
-//! sidbaserad källa) med för lite text per sida räknas som skannad. Policy:
-//! skannad → VLM om VLM-vägen är påslagen (`vlm.enabled`, inte `--no-vlm`), annars
-//! behålls native-resultatet, som redan är gjort med OCR (Tesseract, `swe`).
-//! WP5/WP6 kan förfina kriteriet (t.ex. med Doclings egen textlagerinformation).
+//! sidbaserad källa) med färre icke-blanka tecken per sida än `vlm.min_chars_per_page`
+//! (standard 50; bildtext räknas inte) räknas som skannad. Policy: skannad → VLM om
+//! VLM-vägen är påslagen (`vlm.enabled`, inte `--no-vlm`), annars behålls
+//! native-resultatet, som redan är gjort med OCR (Tesseract, `swe`).
 
 use crate::model::{Block, ConvertedDocument, Route};
 
