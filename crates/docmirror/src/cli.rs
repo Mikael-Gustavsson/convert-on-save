@@ -2,7 +2,8 @@
 //!
 //! Underkommandon:
 //!
-//! - `convert SRC DST`: speglar källträdet till målträdet (implementeras i WP4).
+//! - `convert SRC DST`: speglar källträdet till målträdet ([`crate::pipeline`]). Slutkod
+//!   0 utan fel, 2 om någon fil misslyckades, 1 vid fel som avbröt körningen.
 //! - `evaluate`: kör utvärderingen och skriver rapport till `/state/reports/` (WP8).
 //! - `healthcheck`: läser och validerar konfigurationen och avslutar med kod 0 om den är
 //!   giltig, annars 1. Används som `healthcheck` i `compose.yaml`, eftersom
@@ -12,11 +13,32 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use thiserror::Error;
 
 use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
+use crate::converters::{ConverterRegistry, UnsupportedConverter};
+use crate::images::RasterProcessor;
+use crate::pipeline::{self, RunOptions, Services};
+
+/// Orsak som platshållarkonverteraren skriver tills Docling-klienten finns (WP5).
+pub const PLACEHOLDER_REASON: &str = "docling-klient saknas (WP5)";
+
+/// Konverterare och bildflöde för `convert`. Native och VLM är platshållare
+/// ([`UnsupportedConverter`]) tills WP5/WP6 registrerar Docling-klienterna här.
+pub fn default_services(_config: &Config) -> Services {
+    let placeholder = Arc::new(UnsupportedConverter::with_reason(PLACEHOLDER_REASON));
+    Services {
+        converters: ConverterRegistry {
+            native: placeholder.clone(),
+            vlm: placeholder,
+            unsupported: Arc::new(UnsupportedConverter::new()),
+        },
+        images: Arc::new(RasterProcessor),
+    }
+}
 
 /// Fel som hör till CLI-lagret.
 #[derive(Debug, Error)]
@@ -200,6 +222,7 @@ fn load_config(path: Option<&std::path::Path>, overrides: &Overrides) -> anyhow:
 /// Kör det valda underkommandot.
 pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let config_path = cli.config.as_deref();
+    let log_format = cli.log_format;
     match cli.command {
         Command::Healthcheck => {
             load_config(config_path, &Overrides::default())?;
@@ -212,11 +235,20 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 return Err(CliError::ForceSvgWithoutSvg.into());
             }
             tracing::debug!(?config, ?args, "convert requested");
-            Err(CliError::NotImplemented {
-                command: "convert",
-                work_package: "WP4",
+            let opts = RunOptions {
+                src: args.src,
+                dst: args.dst,
+                dry_run: args.dry_run,
+                force: args.force,
+                force_svg: args.force_svg,
+                prune: args.prune,
+            };
+            let summary = pipeline::run_blocking(&opts, &config, &default_services(&config))?;
+            match log_format {
+                LogFormat::Json => println!("{}", serde_json::json!({ "summary": summary })),
+                LogFormat::Text => print!("{}", summary.to_human()),
             }
-            .into())
+            Ok(ExitCode::from(summary.exit_code()))
         }
         Command::Evaluate(args) => {
             let config = load_config(config_path, &args.overrides.to_overrides())?;
@@ -365,16 +397,23 @@ mod tests {
     }
 
     #[test]
-    fn convert_reports_not_implemented() {
+    fn convert_fails_on_missing_config_or_source() {
         let cli = parse(&["--config", "/nonexistent/c.toml", "convert", "/s", "/d"]).unwrap();
-        // Saknad uttrycklig konfigurationsfil ger fel före "not implemented".
+        // Saknad uttrycklig konfigurationsfil ger fel innan något annat händer.
         assert!(run(cli).is_err());
         let path = std::env::temp_dir().join(format!("docmirror-cli-{}.toml", std::process::id()));
         std::fs::write(&path, "").unwrap();
-        let cli = parse(&["--config", path.to_str().unwrap(), "convert", "/s", "/d"]).unwrap();
+        let cli = parse(&[
+            "--config",
+            path.to_str().unwrap(),
+            "convert",
+            "/nonexistent-src",
+            "/nonexistent-dst",
+        ])
+        .unwrap();
         let err = run(cli).unwrap_err();
         std::fs::remove_file(&path).unwrap();
-        assert!(err.to_string().contains("not implemented"), "{err}");
+        assert!(err.to_string().contains("not a directory"), "{err}");
     }
 
     #[test]

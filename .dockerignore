@@ -14,4 +14,6 @@ compose.yaml
 state
 dst
 *.md
+# Testkorpusen innehåller .md-källfiler som testerna behöver.
+!tests/fixtures/**/*.md
 tests/fixtures/probe-inputs/*.py

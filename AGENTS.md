@@ -33,11 +33,17 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 | `index` | `_index.jsonl`, journal, avstämning, ID-generering | 3 |
 | `fsio` | Atomisk skrivning (temporärfil + `fsync` + `rename`), städning av temporärfiler, SHA-256 | 3 |
 | `crawler` | Rekursiv crawl, dolda filer, temp-filer, `exclude`, `.docmirror-ignore` | 4 |
-| `router` | native / VLM / unsupported | 4, 6 |
+| `router` | native / VLM / unsupported, omroutning av skannat (`refine_route`) | 4, 6 |
+| `model` | Mellanmodellen `ConvertedDocument` (block, lägen, bilder) som alla konverterare ger | 4 |
+| `converters` | `Converter`-trait, `ConverterRegistry`, `UnsupportedConverter`, `MockConverter` | 4, 5, 6 |
+| `text` | Textnormalisering (`normalize`); NFC i WP4, övriga regler WP5 | 4, 5 |
 | `writer` | Atomisk skrivning, frontmatter, källrad, markörer, bildtextblock, relativa länkar | 4, 5 |
+| `pipeline` | `convert`: index, avstämning, crawl, beslut, samtidig konvertering, borttagning, sammanfattning | 4 |
+| `invariants` | `invariants::check(dst)`: kontroll av `DST`-invarianterna (tester, release-kontroll) | 4 |
+| `logging` | `tracing` till stdout och körlogg `<state>/logs/run-<tid>.jsonl` | 4 |
 | `clients::docling` | Adapter `rs`/`py` mot Docling | 5 |
 | `clients::svg` | Klient mot `svg-worker` | 7 |
-| `images` | Tröskel, klassificering, dedup, formatdetektering | 7 |
+| `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup); klassificering och SVG i WP7 | 4, 7 |
 | `svg_validate` | XML-validering, `<svg>`-rot, storleksgräns | 7 |
 | `evaluate` | Rapport, `resvg`-rendering, sök- och spårbarhetstest | 8 |
 
@@ -210,6 +216,22 @@ Implementationsval i WP3 (2026-12-10):
 - **Länkkodning:** relativa asset-länkar procentkodar mellanslag, `()<>[]%#?\"'` och styrtecken men lämnar å/ä/ö som UTF-8 (läsbart, renderare klarar det). `source_url` kodar all icke-ASCII som UTF-8-byte (`%C3%B6`) och används exakt som på disk (ingen NFC); redan kodade `%XX` i basen lämnas.
 - **Journal:** `fsync` per `append`/`append_batch` (en batch per dokument rekommenderas). Operationer valideras mot minnesbilden innan de journalförs. Återuppspelning är idempotent ("senaste vinner"), eftersom ett avbrott mellan snapshot och trunkering spelar upp journalen ovanpå en snapshot som redan har ändringarna. En otolkbar sista rad ignoreras med varning och tas bort när journalen öppnas; en otolkbar rad mitt i är ett fel.
 - **Avstämning** är uppdelad i `plan` (läser) och `apply` (tar bort temporärfiler, asset-filer utan post och tomma shard-kataloger). Dokument med saknad/ändrad `.md` eller saknat asset, `.md` utan post, assets utan referenser och främmande filer rapporteras till anroparen (WP4) och tas inte bort här.
+
+Implementationsval i WP4 (2026-12-10):
+
+- **Nya crates:** `tokio` (bara `rt`, `rt-multi-thread`; WP5 lägger till det reqwest behöver), `globset` (utan standardfunktioner) för `exclude`/temp-mönster, `yaml-rust2` **bara som dev-beroende** (tolkar frontmatter i testerna; frontmatter skrivs för hand). `tracing-subscriber` fick funktionen `registry` (två lager: stdout + körlogg). Ingen `async-trait`: traits returnerar `BoxFuture` (`Pin<Box<dyn Future + Send>>`), implementationer skriver `Box::pin(async move { … })`. Ingen `image` ännu: dimensioner för PNG/JPEG/GIF/WebP/TIFF/BMP läses ur filhuvudet med egen kod; `image` behövs först för klassificeringen i WP7.
+- **Mellanmodell (`model`)** enligt WP4-beskrivningen, med två avvikelser: bildblocket är `Block::Image(ImageBlock)` (egen struct, så att bilder kan itereras och skickas vidare), och `ProcessedImage` har `asset: Option<AssetRecord>` och `link_target_path: Option<String>` (överhoppade/misslyckade bilder har ingen asset). `model::Route` har `Unsupported`; i index och frontmatter blir den `route: null`.
+- **Dedup under samtidig körning:** `AssetLookup::remember` returnerar det gällande assetet för en bild-SHA; förlorar en uppgift kapplöpningen tar den bort sin egen fil och länkar till vinnarens. Ett återanvänt asset vars fil saknas skrivs om på samma sökväg.
+- **Inkrementellt:** storlek + mtime (sekundupplösning, RFC 3339) är snabb väg. Vid avvikelse jämförs SHA-256; är innehållet oförändrat uppdateras bara `source_mtime`/`source_size` i `doc`-posten (frontmatter i `.md` behåller den gamla mtime), så att nästa körning tar snabba vägen. Dokument med status `failed` försöks alltid igen; `unsupported` gör det inte.
+- **Platshållaren i `cli::default_services`:** native och VLM är `UnsupportedConverter` med orsaken `docling-klient saknas (WP5)`. Sådana dokument räknas som oförändrade vid omkörning. **WP5 ska konvertera om dokument vars `status_reason` är platshållaren** (eller dokumentera att första körningen efter uppgraderingen kräver `--force`).
+- **Omroutning:** en PDF med färre än 50 icke-blanka tecken per sida på native-vägen går om till VLM när VLM är påslagen; misslyckas VLM behålls native-resultatet med status `partial`. Utan VLM gäller native med OCR (Tesseract `swe`).
+- **Borttagning:** undantagna källor (`exclude`, markörfil) tas alltid bort: `doc`-post först (journal), sedan `.md` och tomma speglade kataloger, och assets som bara de använde. `--prune` tar bort försvunna källor och alla assets utan referenser. Asset-poster vars fil saknas och som inte refereras tas alltid bort. En `.md` utan post tas bort med `--prune` eller om den hör till en undantagen sökväg; annars skrivs den över om den är ett planerat mål.
+- **Källraden** har länkmålet inom `<…>` (`[namn](<url>)`), så att reserven `source_path` med mellanslag också blir en giltig länk; `<`/`>` i den kodas. Länktexten escapar bara `\ [ ]` så att filnamnet förblir sökbart. Saknade antal utelämnas; `1 sida`/`1 bild` i singular.
+- **Bilder som inte lagras** skrivs som `<!-- docmirror:image-skipped <orsak> -->` eller `<!-- docmirror:image-failed <orsak> -->`, följt av bildtext och OCR-text som vanliga rader (utan `image-text`-block, som kräver ett id). Ett misslyckat bildsteg ger dokumentstatus `partial`.
+- **Frontmatter** innehåller även `title` (om konverteraren gav en) och `collides_with` (vid kollision). `versions` får alltid `docmirror`.
+- **Slutkod:** 0 utan fel, 2 om någon fil fick `failed`, 1 vid fel som avbryter körningen (reserverat namn, `DST` i `SRC`, `state_dir` i `DST`, I/O-fel i `DST`/journal). Sammanfattningen skrivs som en JSON-rad (`{"summary":…}`) eller som text beroende på `--log-format`, och loggas i körloggen.
+- **Torrkörning** läser index och journal utan att öppna journalen för skrivning; varken `DST` eller `state_dir` skapas eller ändras, och körloggen skrivs inte.
+- **`.dockerignore`** undantar `!tests/fixtures/**/*.md`, eftersom korpusen har en `.md`-källfil som testerna i `--target test` behöver.
 
 Öppna frågor:
 

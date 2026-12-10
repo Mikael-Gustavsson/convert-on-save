@@ -27,9 +27,12 @@ getrandom.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 unicode-normalization.workspace = true
+tokio.workspace = true
+globset.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+yaml-rust2.workspace = true
 
 [lints]
 workspace = true
