@@ -1,0 +1,1008 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      },
+      {
+        "$ref": "#/texts/3"
+      },
+      {
+        "$ref": "#/texts/4"
+      },
+      {
+        "$ref": "#/texts/5"
+      },
+      {
+        "$ref": "#/texts/6"
+      },
+      {
+        "$ref": "#/texts/7"
+      },
+      {
+        "$ref": "#/tables/0"
+      },
+      {
+        "$ref": "#/texts/8"
+      },
+      {
+        "$ref": "#/texts/9"
+      },
+      {
+        "$ref": "#/texts/10"
+      },
+      {
+        "$ref": "#/texts/11"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 77.9,
+            "t": 759.67,
+            "r": 499.94,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            40
+          ]
+        }
+      ],
+      "orig": "Avtal 2024 - leverantör av kontorsmöbler",
+      "text": "Avtal 2024 - leverantör av kontorsmöbler",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 77.9,
+            "t": 723.5,
+            "r": 461.57,
+            "b": 669.24,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            166
+          ]
+        }
+      ],
+      "orig": "Avtalet gäller mellan Älvdalens Kontorsservice AB (leverantör) och Projektkontoret Norrsken (beställare). Avtalsperioden löper från 1 mars 2024 till 28 februari 2026.",
+      "text": "Avtalet gäller mellan Älvdalens Kontorsservice AB (leverantör) och Projektkontoret Norrsken (beställare). Avtalsperioden löper från 1 mars 2024 till 28 februari 2026."
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 77.9,
+            "t": 636.35,
+            "r": 141.84,
+            "b": 624.84,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Sida 1 av 4",
+      "text": "Sida 1 av 4"
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 77.9,
+            "t": 759.67,
+            "r": 256.95,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            17
+          ]
+        }
+      ],
+      "orig": "Leverans och vite",
+      "text": "Leverans och vite",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/4",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 77.9,
+            "t": 723.5,
+            "r": 481.34,
+            "b": 685.68,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            123
+          ]
+        }
+      ],
+      "orig": "Leveranstiden är 14 veckor från skriftlig beställning. Vid försenad leverans utgår vite om 2 500 kronor per påbörjad vecka.",
+      "text": "Leveranstiden är 14 veckor från skriftlig beställning. Vid försenad leverans utgår vite om 2 500 kronor per påbörjad vecka."
+    },
+    {
+      "self_ref": "#/texts/5",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 77.9,
+            "t": 652.79,
+            "r": 141.84,
+            "b": 641.28,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Sida 2 av 4",
+      "text": "Sida 2 av 4"
+    },
+    {
+      "self_ref": "#/texts/6",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 3,
+          "bbox": {
+            "l": 77.9,
+            "t": 759.67,
+            "r": 160.45,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            9
+          ]
+        }
+      ],
+      "orig": "Prislista",
+      "text": "Prislista",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/7",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 3,
+          "bbox": {
+            "l": 77.9,
+            "t": 723.5,
+            "r": 358.1,
+            "b": 711.99,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            47
+          ]
+        }
+      ],
+      "orig": "Priserna nedan gäller per styck exklusive moms.",
+      "text": "Priserna nedan gäller per styck exklusive moms."
+    },
+    {
+      "self_ref": "#/texts/8",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 3,
+          "bbox": {
+            "l": 77.9,
+            "t": 578.8,
+            "r": 141.84,
+            "b": 567.29,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Sida 3 av 4",
+      "text": "Sida 3 av 4"
+    },
+    {
+      "self_ref": "#/texts/9",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 4,
+          "bbox": {
+            "l": 77.9,
+            "t": 759.67,
+            "r": 292.99,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            20
+          ]
+        }
+      ],
+      "orig": "Uppsägning och tvist",
+      "text": "Uppsägning och tvist",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/10",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 4,
+          "bbox": {
+            "l": 77.9,
+            "t": 723.5,
+            "r": 474.36,
+            "b": 669.24,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            137
+          ]
+        }
+      ],
+      "orig": "Uppsägning ska ske skriftligen senast sex månader före avtalstidens utgång. Tvist med anledning av avtalet avgörs av Göteborgs tingsrätt.",
+      "text": "Uppsägning ska ske skriftligen senast sex månader före avtalstidens utgång. Tvist med anledning av avtalet avgörs av Göteborgs tingsrätt."
+    },
+    {
+      "self_ref": "#/texts/11",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 4,
+          "bbox": {
+            "l": 77.9,
+            "t": 636.35,
+            "r": 141.84,
+            "b": 624.84,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Sida 4 av 4",
+      "text": "Sida 4 av 4"
+    }
+  ],
+  "pictures": [],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "table",
+      "prov": [
+        {
+          "page_no": 3,
+          "bbox": {
+            "l": 83.71,
+            "t": 693.9,
+            "r": 511.56,
+            "b": 598.53,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            0
+          ]
+        }
+      ],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "data": {
+        "table_cells": [
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Artikel",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 91.04,
+              "t": 157.64,
+              "r": 132.55,
+              "b": 168.64,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "Artikelnummer",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 331.98,
+              "t": 157.64,
+              "r": 424.97,
+              "b": 168.64,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "Pris",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 431.2,
+              "t": 157.64,
+              "r": 455.0,
+              "b": 168.64,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Skrivbordsstol Ergo",
+            "column_header": false,
+            "row_header": true,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 91.04,
+              "t": 180.84,
+              "r": 197.94,
+              "b": 191.84,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "MÖ-1001",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 331.98,
+              "t": 180.84,
+              "r": 382.1,
+              "b": 191.84,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "4 350 kr",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 458.36,
+              "t": 180.84,
+              "r": 504.24,
+              "b": 191.84,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Höj- och sänkbart skrivbord Fjällbacka",
+            "column_header": false,
+            "row_header": true,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 91.04,
+              "t": 204.04,
+              "r": 301.7,
+              "b": 215.04,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "MÖ-1002",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 331.98,
+              "t": 204.04,
+              "r": 382.1,
+              "b": 215.04,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "7 990 kr",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 458.36,
+              "t": 204.04,
+              "r": 504.24,
+              "b": 215.04,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 3,
+            "end_row_offset_idx": 4,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Bokhylla Ödmjuk",
+            "column_header": false,
+            "row_header": true,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 91.04,
+              "t": 227.24,
+              "r": 184.27,
+              "b": 238.24,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 3,
+            "end_row_offset_idx": 4,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "MÖ-1003",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 331.98,
+              "t": 227.24,
+              "r": 382.1,
+              "b": 238.24,
+              "coord_origin": "TOPLEFT"
+            }
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 3,
+            "end_row_offset_idx": 4,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "1 275 kr",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false,
+            "bbox": {
+              "l": 458.36,
+              "t": 227.24,
+              "r": 504.24,
+              "b": 238.24,
+              "coord_origin": "TOPLEFT"
+            }
+          }
+        ],
+        "num_rows": 4,
+        "num_cols": 3,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Artikel",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 91.04,
+                "t": 157.64,
+                "r": 132.55,
+                "b": 168.64,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "Artikelnummer",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 331.98,
+                "t": 157.64,
+                "r": 424.97,
+                "b": 168.64,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "Pris",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 431.2,
+                "t": 157.64,
+                "r": 455.0,
+                "b": 168.64,
+                "coord_origin": "TOPLEFT"
+              }
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Skrivbordsstol Ergo",
+              "column_header": false,
+              "row_header": true,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 91.04,
+                "t": 180.84,
+                "r": 197.94,
+                "b": 191.84,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "MÖ-1001",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 331.98,
+                "t": 180.84,
+                "r": 382.1,
+                "b": 191.84,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "4 350 kr",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 458.36,
+                "t": 180.84,
+                "r": 504.24,
+                "b": 191.84,
+                "coord_origin": "TOPLEFT"
+              }
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Höj- och sänkbart skrivbord Fjällbacka",
+              "column_header": false,
+              "row_header": true,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 91.04,
+                "t": 204.04,
+                "r": 301.7,
+                "b": 215.04,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "MÖ-1002",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 331.98,
+                "t": 204.04,
+                "r": 382.1,
+                "b": 215.04,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "7 990 kr",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 458.36,
+                "t": 204.04,
+                "r": 504.24,
+                "b": 215.04,
+                "coord_origin": "TOPLEFT"
+              }
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 3,
+              "end_row_offset_idx": 4,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Bokhylla Ödmjuk",
+              "column_header": false,
+              "row_header": true,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 91.04,
+                "t": 227.24,
+                "r": 184.27,
+                "b": 238.24,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 3,
+              "end_row_offset_idx": 4,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "MÖ-1003",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 331.98,
+                "t": 227.24,
+                "r": 382.1,
+                "b": 238.24,
+                "coord_origin": "TOPLEFT"
+              }
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 3,
+              "end_row_offset_idx": 4,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "1 275 kr",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false,
+              "bbox": {
+                "l": 458.36,
+                "t": 227.24,
+                "r": 504.24,
+                "b": 238.24,
+                "coord_origin": "TOPLEFT"
+              }
+            }
+          ]
+        ]
+      },
+      "annotations": []
+    }
+  ],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 1
+    },
+    "2": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 2
+    },
+    "3": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 3
+    },
+    "4": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 4
+    }
+  },
+  "confidence": {
+    "parse_score": 1.0,
+    "layout_score": 0.8193311716119448,
+    "table_score": null,
+    "ocr_score": null,
+    "mean_grade": "excellent",
+    "low_grade": "good",
+    "mean_score": 0.9096655858059723,
+    "low_score": 0.8283646130313476,
+    "pages": {
+      "1": {
+        "parse_score": 1.0,
+        "layout_score": 0.7599866390228271,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8799933195114136,
+        "low_score": 0.7719873070716858
+      },
+      "2": {
+        "parse_score": 1.0,
+        "layout_score": 0.8501342336336771,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "excellent",
+        "low_grade": "good",
+        "mean_score": 0.9250671168168385,
+        "low_score": 0.8576275219519933
+      },
+      "3": {
+        "parse_score": 1.0,
+        "layout_score": 0.886976033449173,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "excellent",
+        "low_grade": "good",
+        "mean_score": 0.9434880167245865,
+        "low_score": 0.8926272317767143
+      },
+      "4": {
+        "parse_score": 1.0,
+        "layout_score": 0.780227780342102,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.890113890171051,
+        "low_score": 0.791216391324997
+      }
+    }
+  }
+}

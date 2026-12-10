@@ -1,0 +1,154 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 60.47,
+            "t": 759.81,
+            "r": 207.01,
+            "b": 743.36,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "INVENTERING",
+      "text": "INVENTERING",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 60.47,
+            "t": 718.69,
+            "r": 552.41,
+            "b": 697.31,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            66
+          ]
+        }
+      ],
+      "orig": "Inventeringen äv förrådet i Kiruna genomfördes den 8 oktober 2024.",
+      "text": "Inventeringen äv förrådet i Kiruna genomfördes den 8 oktober 2024."
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 60.47,
+            "t": 603.57,
+            "r": 117.46,
+            "b": 595.35,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Underskrift",
+      "text": "Underskrift"
+    }
+  ],
+  "pictures": [],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 595.44,
+        "height": 842.04
+      },
+      "page_no": 1
+    }
+  },
+  "confidence": {
+    "parse_score": null,
+    "layout_score": 0.8173841039339701,
+    "table_score": null,
+    "ocr_score": 0.9520874420801798,
+    "mean_grade": "good",
+    "low_grade": "good",
+    "mean_score": 0.884735773007075,
+    "low_score": 0.8241192708412806,
+    "pages": {
+      "1": {
+        "parse_score": null,
+        "layout_score": 0.8173841039339701,
+        "table_score": null,
+        "ocr_score": 0.9520874420801798,
+        "mean_grade": "good",
+        "low_grade": "good",
+        "mean_score": 0.884735773007075,
+        "low_score": 0.8241192708412806
+      }
+    }
+  }
+}

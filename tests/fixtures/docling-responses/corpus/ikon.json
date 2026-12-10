@@ -1,0 +1,104 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/pictures/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [],
+  "pictures": [
+    {
+      "self_ref": "#/pictures/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "picture",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 1.44,
+            "t": 14.56,
+            "r": 14.56,
+            "b": 1.47,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            0
+          ]
+        }
+      ],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 72,
+        "size": {
+          "width": 13.0,
+          "height": 13.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAIAAAD9iXMrAAAAt0lEQVR4Ae3AA6AkWZbG8f937o3IzKdyS2Oubdu2bdu2bdu2bWmMnpZKr54yMyLu+Xa3anqmhztr1a/a5kVQeU4P+qg/4X7P+JpX4n6yzWUP+qg/4fl5xte8EhAA8KCP+hPu94yveaVnfM0rcb8HfdSfAMGLpgIP+qg/4YV60Ef9SfCiCV40wYsmgGd8zSvxQj3ja14peNHINpc96KP+hOfnGV/zSoBs8wAP+qg/4X7P+JpX4n7/CIdrJBKO+DSlAAAAAElFTkSuQmCC"
+      },
+      "annotations": []
+    }
+  ],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 16.0,
+        "height": 16.0
+      },
+      "page_no": 1
+    }
+  },
+  "confidence": {
+    "parse_score": null,
+    "layout_score": 0.8948506116867065,
+    "table_score": null,
+    "ocr_score": null,
+    "mean_grade": "good",
+    "low_grade": "good",
+    "mean_score": 0.8948506116867065,
+    "low_score": 0.8948506116867065,
+    "pages": {
+      "1": {
+        "parse_score": null,
+        "layout_score": 0.8948506116867065,
+        "table_score": null,
+        "ocr_score": null,
+        "mean_grade": "good",
+        "low_grade": "good",
+        "mean_score": 0.8948506116867065,
+        "low_score": 0.8948506116867065
+      }
+    }
+  }
+}

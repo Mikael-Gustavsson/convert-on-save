@@ -1,0 +1,615 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [
+    {
+      "self_ref": "#/groups/0",
+      "parent": {
+        "$ref": "#/texts/1"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/2"
+        },
+        {
+          "$ref": "#/texts/3"
+        },
+        {
+          "$ref": "#/texts/4"
+        }
+      ],
+      "content_layer": "body",
+      "name": "list",
+      "label": "list"
+    }
+  ],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/1"
+        },
+        {
+          "$ref": "#/texts/5"
+        },
+        {
+          "$ref": "#/texts/7"
+        },
+        {
+          "$ref": "#/texts/8"
+        },
+        {
+          "$ref": "#/texts/11"
+        }
+      ],
+      "content_layer": "body",
+      "label": "title",
+      "prov": [],
+      "orig": "Protokoll styrgruppsmöte 2024-09-12",
+      "text": "Protokoll styrgruppsmöte 2024-09-12"
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/groups/0"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Närvarande",
+      "text": "Närvarande",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "Göran Västberg (ordförande)",
+      "text": "Göran Västberg (ordförande)",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "Märta Öberg (sekreterare)",
+      "text": "Märta Öberg (sekreterare)",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/4",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "list_item",
+      "prov": [],
+      "orig": "Ingrid Åkesson",
+      "text": "Ingrid Åkesson",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      },
+      "enumerated": false,
+      "marker": ""
+    },
+    {
+      "self_ref": "#/texts/5",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/6"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Beslut",
+      "text": "Beslut",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/6",
+      "parent": {
+        "$ref": "#/texts/5"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Styrgruppen beslutade att pilotprojektet förlängs till och med december 2025.",
+      "text": "Styrgruppen beslutade att pilotprojektet förlängs till och med december 2025.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/7",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/tables/0"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Risker",
+      "text": "Risker",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/8",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/9"
+        },
+        {
+          "$ref": "#/pictures/0"
+        },
+        {
+          "$ref": "#/texts/10"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Tidplan",
+      "text": "Tidplan",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/9",
+      "parent": {
+        "$ref": "#/texts/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Den övergripande tidplanen visas i figuren nedan.",
+      "text": "Den övergripande tidplanen visas i figuren nedan.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/10",
+      "parent": {
+        "$ref": "#/texts/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Figur 1: Projektets faser.",
+      "text": "Figur 1: Projektets faser.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    },
+    {
+      "self_ref": "#/texts/11",
+      "parent": {
+        "$ref": "#/texts/0"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/12"
+        }
+      ],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [],
+      "orig": "Nästa möte",
+      "text": "Nästa möte",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/12",
+      "parent": {
+        "$ref": "#/texts/11"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [],
+      "orig": "Nästa möte hålls den 14 november 2024 i Örnsköldsvik.",
+      "text": "Nästa möte hålls den 14 november 2024 i Örnsköldsvik.",
+      "formatting": {
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "strikethrough": false,
+        "script": "baseline"
+      }
+    }
+  ],
+  "pictures": [
+    {
+      "self_ref": "#/pictures/0",
+      "parent": {
+        "$ref": "#/texts/8"
+      },
+      "children": [],
+      "content_layer": "body",
+      "meta": {
+        "description": {
+          "created_by": "tesseract",
+          "text": "Tidplan\nFörstudie = Upphandling = Införande PD Driftstart vecka 14"
+        }
+      },
+      "label": "picture",
+      "prov": [],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 72,
+        "size": {
+          "width": 1300.0,
+          "height": 360.0
+        },
+        "uri": "data:image/png;base64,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"
+      },
+      "annotations": [
+        {
+          "kind": "description",
+          "text": "Tidplan\nFörstudie = Upphandling = Införande PD Driftstart vecka 14",
+          "provenance": "tesseract"
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "parent": {
+        "$ref": "#/texts/7"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "table",
+      "prov": [],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "data": {
+        "table_cells": [
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Risk",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "Sannolikhet",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 0,
+            "end_row_offset_idx": 1,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "Åtgärd",
+            "column_header": true,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Försenad upphandling",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "Hög",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 1,
+            "end_row_offset_idx": 2,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "Eskalera till förvaltningschef Åsa Lindqvist",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 0,
+            "end_col_offset_idx": 1,
+            "text": "Bristande testdata",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 1,
+            "end_col_offset_idx": 2,
+            "text": "Medel",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          },
+          {
+            "row_span": 1,
+            "col_span": 1,
+            "start_row_offset_idx": 2,
+            "end_row_offset_idx": 3,
+            "start_col_offset_idx": 2,
+            "end_col_offset_idx": 3,
+            "text": "Skapa syntetiska testfall",
+            "column_header": false,
+            "row_header": false,
+            "row_section": false,
+            "fillable": false
+          }
+        ],
+        "num_rows": 3,
+        "num_cols": 3,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Risk",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "Sannolikhet",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 0,
+              "end_row_offset_idx": 1,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "Åtgärd",
+              "column_header": true,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Försenad upphandling",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "Hög",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 1,
+              "end_row_offset_idx": 2,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "Eskalera till förvaltningschef Åsa Lindqvist",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            }
+          ],
+          [
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 0,
+              "end_col_offset_idx": 1,
+              "text": "Bristande testdata",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 1,
+              "end_col_offset_idx": 2,
+              "text": "Medel",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            },
+            {
+              "row_span": 1,
+              "col_span": 1,
+              "start_row_offset_idx": 2,
+              "end_row_offset_idx": 3,
+              "start_col_offset_idx": 2,
+              "end_col_offset_idx": 3,
+              "text": "Skapa syntetiska testfall",
+              "column_header": false,
+              "row_header": false,
+              "row_section": false,
+              "fillable": false
+            }
+          ]
+        ]
+      },
+      "annotations": []
+    }
+  ],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {}
+}

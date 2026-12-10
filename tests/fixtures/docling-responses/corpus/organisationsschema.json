@@ -1,0 +1,287 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/pictures/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 42.19,
+            "t": 722.89,
+            "r": 604.69,
+            "b": 682.81,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            24
+          ]
+        }
+      ],
+      "orig": "Förvaltningsorganisation",
+      "text": "Förvaltningsorganisation",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 84.38,
+            "t": 216.72,
+            "r": 353.91,
+            "b": 158.83,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            41
+          ]
+        }
+      ],
+      "orig": "Arbetsgrupp Juridik leds av Kerstin Ålund",
+      "text": "Arbetsgrupp Juridik leds av Kerstin Ålund"
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 496.88,
+            "t": 218.2,
+            "r": 740.63,
+            "b": 155.86,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            34
+          ]
+        }
+      ],
+      "orig": "Arbetsgrupp IT Teknisk förvaltning",
+      "text": "Arbetsgrupp IT Teknisk förvaltning"
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 909.38,
+            "t": 215.23,
+            "r": 1089.84,
+            "b": 158.83,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            25
+          ]
+        }
+      ],
+      "orig": "Supportgrupp Användarstöd",
+      "text": "Supportgrupp Användarstöd"
+    },
+    {
+      "self_ref": "#/texts/4",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 421.88,
+            "t": 420.08,
+            "r": 775.78,
+            "b": 394.84,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            24
+          ]
+        }
+      ],
+      "orig": "Systemägare Lennart Hägg",
+      "text": "Systemägare Lennart Hägg"
+    },
+    {
+      "self_ref": "#/texts/5",
+      "parent": {
+        "$ref": "#/pictures/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 501.56,
+            "t": 602.66,
+            "r": 698.44,
+            "b": 574.45,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            15
+          ]
+        }
+      ],
+      "orig": "Förvaltningsråd",
+      "text": "Förvaltningsråd"
+    }
+  ],
+  "pictures": [
+    {
+      "self_ref": "#/pictures/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/1"
+        },
+        {
+          "$ref": "#/texts/2"
+        },
+        {
+          "$ref": "#/texts/3"
+        },
+        {
+          "$ref": "#/texts/4"
+        },
+        {
+          "$ref": "#/texts/5"
+        }
+      ],
+      "content_layer": "body",
+      "label": "picture",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 39.84,
+            "t": 651.64,
+            "r": 1164.84,
+            "b": 117.27,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            0
+          ]
+        }
+      ],
+      "captions": [],
+      "references": [],
+      "footnotes": [],
+      "image": {
+        "mimetype": "image/png",
+        "dpi": 72,
+        "size": {
+          "width": 1126.0,
+          "height": 534.0
+        },
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+      },
+      "annotations": []
+    }
+  ],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 1200.0,
+        "height": 760.0
+      },
+      "page_no": 1
+    }
+  },
+  "confidence": {
+    "parse_score": null,
+    "layout_score": 0.7563933730125427,
+    "table_score": null,
+    "ocr_score": 0.9139284160402086,
+    "mean_grade": "good",
+    "low_grade": "fair",
+    "mean_score": 0.8351608945263757,
+    "low_score": 0.764270125163926,
+    "pages": {
+      "1": {
+        "parse_score": null,
+        "layout_score": 0.7563933730125427,
+        "table_score": null,
+        "ocr_score": 0.9139284160402086,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8351608945263757,
+        "low_score": 0.764270125163926
+      }
+    }
+  }
+}

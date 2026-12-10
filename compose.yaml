@@ -306,6 +306,27 @@ services:
     <<: *dev
     command: ["cargo", "test", "--locked"]
 
+  # Genererar testkorpusen tests/fixtures/corpus/ och tests/fixtures/questions.jsonl
+  # (WP2). Python och låsta bibliotek i egen avbild; skriptet bind-monteras.
+  fixtures:
+    build:
+      context: ./docker
+      dockerfile: fixtures.Dockerfile
+    image: docmirror-fixtures:local
+    profiles: [dev]
+    network_mode: none
+    working_dir: /work
+    volumes:
+      - .:/work
+    command:
+      - python
+      - -I
+      - tools/fixtures/gen_corpus.py
+      - --out
+      - tests/fixtures/corpus
+      - --questions
+      - tests/fixtures/questions.jsonl
+
 networks:
   # Internt: ingen utgående trafik från docmirror, docling, granite-vlm, svg-worker.
   backend:

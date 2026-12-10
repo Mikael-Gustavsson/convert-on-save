@@ -1,0 +1,277 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "input",
+  "origin": {
+    "mimetype": "text/plain",
+    "binary_hash": 2214555572463777371,
+    "filename": "input"
+  },
+  "furniture": {
+    "self_ref": "#/furniture",
+    "children": [],
+    "content_layer": "furniture",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {
+        "$ref": "#/texts/0"
+      },
+      {
+        "$ref": "#/texts/1"
+      },
+      {
+        "$ref": "#/texts/2"
+      },
+      {
+        "$ref": "#/texts/3"
+      },
+      {
+        "$ref": "#/texts/4"
+      },
+      {
+        "$ref": "#/groups/0"
+      }
+    ],
+    "content_layer": "body",
+    "name": "_root_",
+    "label": "unspecified"
+  },
+  "groups": [
+    {
+      "self_ref": "#/groups/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [
+        {
+          "$ref": "#/texts/5"
+        }
+      ],
+      "content_layer": "body",
+      "name": "group",
+      "label": "form_area"
+    }
+  ],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 58.13,
+            "t": 759.67,
+            "r": 291.82,
+            "b": 741.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            18
+          ]
+        }
+      ],
+      "orig": "TILLÄGGSAVTAL NR 7",
+      "text": "TILLÄGGSAVTAL NR 7",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/1",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 59.3,
+            "t": 715.28,
+            "r": 404.6,
+            "b": 633.06,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            135
+          ]
+        }
+      ],
+      "orig": "Gäller lokalen på Storgatan 12 i Skellefteå. Hyran höjs till 18 400 kronor per månad. Övriga villkor i huvudavtalet gäller oförändrade.",
+      "text": "Gäller lokalen på Storgatan 12 i Skellefteå. Hyran höjs till 18 400 kronor per månad. Övriga villkor i huvudavtalet gäller oförändrade."
+    },
+    {
+      "self_ref": "#/texts/2",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 60.46,
+            "t": 537.69,
+            "r": 117.43,
+            "b": 529.47,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Underskrift",
+      "text": "Underskrift"
+    },
+    {
+      "self_ref": "#/texts/3",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "section_header",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 65.11,
+            "t": 759.67,
+            "r": 254.62,
+            "b": 744.88,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            14
+          ]
+        }
+      ],
+      "orig": "NYCKELKVITTENS",
+      "text": "NYCKELKVITTENS",
+      "level": 1
+    },
+    {
+      "self_ref": "#/texts/4",
+      "parent": {
+        "$ref": "#/body"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 62.78,
+            "t": 713.63,
+            "r": 439.48,
+            "b": 667.59,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            96
+          ]
+        }
+      ],
+      "orig": "Totalt 24 nycklar har lämnats ut till Björn Säterberg. Undertecknat i Sundsvall den 3 juni 2024.",
+      "text": "Totalt 24 nycklar har lämnats ut till Björn Säterberg. Undertecknat i Sundsvall den 3 juni 2024."
+    },
+    {
+      "self_ref": "#/texts/5",
+      "parent": {
+        "$ref": "#/groups/0"
+      },
+      "children": [],
+      "content_layer": "body",
+      "label": "text",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 62.78,
+            "t": 573.87,
+            "r": 118.59,
+            "b": 565.64,
+            "coord_origin": "BOTTOMLEFT"
+          },
+          "charspan": [
+            0,
+            11
+          ]
+        }
+      ],
+      "orig": "Underskrift",
+      "text": "Underskrift"
+    }
+  ],
+  "pictures": [],
+  "tables": [],
+  "key_value_items": [],
+  "form_items": [],
+  "pages": {
+    "1": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 1
+    },
+    "2": {
+      "size": {
+        "width": 595.28,
+        "height": 841.89
+      },
+      "page_no": 2
+    }
+  },
+  "confidence": {
+    "parse_score": null,
+    "layout_score": 0.7594512328505516,
+    "table_score": null,
+    "ocr_score": 0.9530255049467087,
+    "mean_grade": "good",
+    "low_grade": "fair",
+    "mean_score": 0.8562383688986301,
+    "low_score": 0.7691299464553594,
+    "pages": {
+      "1": {
+        "parse_score": null,
+        "layout_score": 0.797045111656189,
+        "table_score": null,
+        "ocr_score": 0.9569977521896362,
+        "mean_grade": "good",
+        "low_grade": "good",
+        "mean_score": 0.8770214319229126,
+        "low_score": 0.8050427436828613
+      },
+      "2": {
+        "parse_score": null,
+        "layout_score": 0.7218573540449142,
+        "table_score": null,
+        "ocr_score": 0.9490532577037811,
+        "mean_grade": "good",
+        "low_grade": "fair",
+        "mean_score": 0.8354553058743477,
+        "low_score": 0.7332171492278575
+      }
+    }
+  }
+}

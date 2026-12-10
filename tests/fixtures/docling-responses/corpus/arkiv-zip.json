@@ -1,0 +1,108 @@
+{
+  "results": [
+    {
+      "name": "läsmig",
+      "status": "success",
+      "document": {
+        "schema_name": "DoclingDocument",
+        "version": "1.12.0",
+        "name": "läsmig",
+        "origin": {
+          "mimetype": "text/plain",
+          "binary_hash": 10490216672488205868,
+          "filename": "läsmig"
+        },
+        "furniture": {
+          "self_ref": "#/furniture",
+          "children": [],
+          "content_layer": "furniture",
+          "name": "_root_",
+          "label": "unspecified"
+        },
+        "body": {
+          "self_ref": "#/body",
+          "children": [
+            {
+              "$ref": "#/texts/0"
+            }
+          ],
+          "content_layer": "body",
+          "name": "_root_",
+          "label": "unspecified"
+        },
+        "groups": [],
+        "texts": [
+          {
+            "self_ref": "#/texts/0",
+            "parent": {
+              "$ref": "#/body"
+            },
+            "children": [],
+            "content_layer": "body",
+            "label": "text",
+            "prov": [],
+            "orig": "Arkiverade filer från förstudien.",
+            "text": "Arkiverade filer från förstudien."
+          }
+        ],
+        "pictures": [],
+        "tables": [],
+        "key_value_items": [],
+        "form_items": [],
+        "pages": {}
+      }
+    },
+    {
+      "name": "sammanfattning",
+      "status": "success",
+      "document": {
+        "schema_name": "DoclingDocument",
+        "version": "1.12.0",
+        "name": "sammanfattning",
+        "origin": {
+          "mimetype": "text/plain",
+          "binary_hash": 7446692396994998339,
+          "filename": "sammanfattning"
+        },
+        "furniture": {
+          "self_ref": "#/furniture",
+          "children": [],
+          "content_layer": "furniture",
+          "name": "_root_",
+          "label": "unspecified"
+        },
+        "body": {
+          "self_ref": "#/body",
+          "children": [
+            {
+              "$ref": "#/texts/0"
+            }
+          ],
+          "content_layer": "body",
+          "name": "_root_",
+          "label": "unspecified"
+        },
+        "groups": [],
+        "texts": [
+          {
+            "self_ref": "#/texts/0",
+            "parent": {
+              "$ref": "#/body"
+            },
+            "children": [],
+            "content_layer": "body",
+            "label": "text",
+            "prov": [],
+            "orig": "Förstudien avslutades i maj 2024.",
+            "text": "Förstudien avslutades i maj 2024."
+          }
+        ],
+        "pictures": [],
+        "tables": [],
+        "key_value_items": [],
+        "form_items": [],
+        "pages": {}
+      }
+    }
+  ]
+}

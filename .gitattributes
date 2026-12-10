@@ -31,6 +31,7 @@ Dockerfile      text eol=lf
 *.pptx  binary
 *.xlsx  binary
 *.zip   binary
+*.dwg   binary
 *.bin   binary
 # Textfixtures (golden-filer) får aldrig radslutskonverteras.
 tests/fixtures/**/*.md    -text

@@ -1,0 +1,1 @@
+Katalogen är undantagen med .docmirror-ignore. Kodord: Lingonsylt.
