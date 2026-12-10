@@ -46,8 +46,8 @@ use crate::images::{
     AssetLookup, ImageContext, ImageError, ImageProcessor, ImageStatus, ProcessedImage,
 };
 use crate::index::{
-    AssetRecord, DocRecord, DocStatus, Id, Index, IndexError, IndexStore, Journal, JournalOp,
-    format_timestamp, reconcile,
+    AssetMode, AssetRecord, DocRecord, DocStatus, Id, Index, IndexError, IndexStore, Journal,
+    JournalOp, format_timestamp, reconcile,
 };
 use crate::model::{ConvertedDocument, Route};
 use crate::paths::{self, ASSETS_DIR, MD_EXTENSION, PathError, TargetPath};
@@ -179,6 +179,8 @@ pub struct Summary {
     pub images_skipped: u64,
     /// Bilder som inte kunde lagras.
     pub images_failed: u64,
+    /// Diagram som inte kunde vektoriseras och lagrades som raster (`vector_failed`).
+    pub images_vector_failed: u64,
     /// Total tid i sekunder.
     pub elapsed_secs: f64,
     /// Sidor per sekund.
@@ -234,12 +236,13 @@ impl Summary {
             self.removed_docs, self.vanished_kept, self.removed_assets
         ));
         s.push_str(&format!(
-            "images: {} (new {}, reused {}, skipped {}, failed {}) | pages: {}\n",
+            "images: {} (new {}, reused {}, skipped {}, failed {}, vector failed {}) | pages: {}\n",
             self.images,
             self.new_assets,
             self.reused_assets,
             self.images_skipped,
             self.images_failed,
+            self.images_vector_failed,
             self.pages
         ));
         s.push_str(&format!(
@@ -336,39 +339,83 @@ struct Output {
     images_reused: u64,
     images_skipped: u64,
     images_failed: u64,
+    images_vector_failed: u64,
 }
 
-/// Dedup-uppslagning: indexet vid start plus assets som skapats under körningen.
+/// Dedup-uppslagning: indexet vid start plus assets som skapats (eller genererats om)
+/// under körningen. Det som skapats under körningen går före indexet.
 struct RunAssets {
     base: Index,
-    created: Mutex<HashMap<String, AssetRecord>>,
+    created: Mutex<Created>,
+}
+
+/// Assets som skapats under körningen.
+#[derive(Default)]
+struct Created {
+    raster: HashMap<String, AssetRecord>,
+    vector: HashMap<(String, String), AssetRecord>,
+    ids: HashSet<Id>,
+}
+
+impl RunAssets {
+    fn new(base: Index) -> Self {
+        Self {
+            base,
+            created: Mutex::new(Created::default()),
+        }
+    }
+
+    fn created(&self) -> std::sync::MutexGuard<'_, Created> {
+        self.created.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 impl AssetLookup for RunAssets {
     fn find_raster(&self, image_sha256: &str) -> Option<AssetRecord> {
-        if let Some(a) = self.base.find_raster_asset(image_sha256) {
+        if let Some(a) = self.created().raster.get(image_sha256) {
             return Some(a.clone());
         }
-        self.created
-            .lock()
-            .ok()
-            .and_then(|m| m.get(image_sha256).cloned())
+        self.base.find_raster_asset(image_sha256).cloned()
     }
 
     fn find_vector(&self, image_sha256: &str, svg_params: &str) -> Option<AssetRecord> {
+        let key = (image_sha256.to_owned(), svg_params.to_owned());
+        if let Some(a) = self.created().vector.get(&key) {
+            return Some(a.clone());
+        }
         self.base
             .find_vector_asset(image_sha256, svg_params)
             .cloned()
     }
 
+    /// Linjär sökning i indexet; anropas bara när en SVG ändå ska genereras.
+    fn find_vector_by_image(&self, image_sha256: &str) -> Option<AssetRecord> {
+        self.base
+            .assets()
+            .find(|a| a.mode == AssetMode::Vector && a.image_sha256 == image_sha256)
+            .cloned()
+    }
+
+    fn is_new(&self, id: &Id) -> bool {
+        self.created().ids.contains(id)
+    }
+
     fn remember(&self, asset: &AssetRecord) -> AssetRecord {
-        match self.created.lock() {
-            Ok(mut m) => m
+        let mut c = self.created();
+        let canonical = match (&asset.mode, &asset.svg_params) {
+            (AssetMode::Vector, Some(params)) => c
+                .vector
+                .entry((asset.image_sha256.clone(), params.clone()))
+                .or_insert_with(|| asset.clone())
+                .clone(),
+            _ => c
+                .raster
                 .entry(asset.image_sha256.clone())
                 .or_insert_with(|| asset.clone())
                 .clone(),
-            Err(_) => asset.clone(),
-        }
+        };
+        c.ids.insert(canonical.key);
+        canonical
     }
 }
 
@@ -525,7 +572,8 @@ pub async fn run(
         let mut sha = None;
         let reason = match existing {
             None => Some(Reason::New),
-            Some(_) if opts.force => Some(Reason::Forced),
+            // --force-svg genererar om SVG:erna, vilket kräver att dokumenten konverteras.
+            Some(_) if opts.force || opts.force_svg => Some(Reason::Forced),
             Some(d) if d.md != target.md || d.collides_with != target.collides_with => {
                 Some(Reason::Moved)
             }
@@ -632,6 +680,11 @@ pub async fn run(
             checked.push(conv.name());
             conv.preflight().await.map_err(PipelineError::Unavailable)?;
         }
+        services
+            .images
+            .preflight()
+            .await
+            .map_err(PipelineError::Unavailable)?;
     }
 
     // Uppdatera mtime för oförändrade filer (långsam väg).
@@ -671,10 +724,7 @@ pub async fn run(
     let env = Arc::new(TaskEnv {
         config: config.clone(),
         services: services.clone(),
-        assets: RunAssets {
-            base: store.index().clone(),
-            created: Mutex::new(HashMap::new()),
-        },
+        assets: RunAssets::new(store.index().clone()),
         dst: opts.dst.clone(),
         force_svg: opts.force_svg,
     });
@@ -911,6 +961,7 @@ fn commit(
     summary.new_assets += out.images_stored;
     summary.images_skipped += out.images_skipped;
     summary.images_failed += out.images_failed;
+    summary.images_vector_failed += out.images_vector_failed;
     if status == DocStatus::Failed {
         summary.failed.push(FailedFile {
             source_path,
@@ -1019,7 +1070,7 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     // Bildflödet.
     let mut rendered = Vec::new();
     let mut assets = Vec::new();
-    let (mut stored, mut reused, mut skipped, mut failed) = (0, 0, 0, 0);
+    let (mut stored, mut reused, mut skipped, mut failed, mut vector_failed) = (0, 0, 0, 0, 0);
     for img in doc.images() {
         let ctx = ImageContext {
             dst: &env.dst,
@@ -1027,14 +1078,23 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
             min_side_px: env.config.images.min_side_px,
             no_svg: !env.config.svg.enabled,
             force_svg: env.force_svg,
-            classification: img.classification.as_deref(),
+            classification: img.classification.as_ref(),
             assets: &env.assets,
         };
         let ProcessedImage {
             asset,
             link_target_path,
             status,
+            vector_failed: vf,
         } = env.services.images.process(&img.data, &ctx).await?;
+        if let Some(reason) = vf {
+            tracing::warn!(
+                source_path = file.source_path,
+                reason,
+                "image stored as raster after failed vectorization"
+            );
+            vector_failed += 1;
+        }
         match (status, asset, link_target_path) {
             (ImageStatus::Stored { reused: r }, Some(asset), Some(target)) => {
                 if r {
@@ -1070,6 +1130,12 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
         doc.status = DocStatus::Partial;
         doc.status_reason = Some(format!("{failed} bild(er) kunde inte lagras"));
     }
+    if vector_failed > 0 && doc.status == DocStatus::Ok {
+        doc.status = DocStatus::Partial;
+        doc.status_reason = Some(format!(
+            "{vector_failed} bild(er) kunde inte vektoriseras; originalrastret används"
+        ));
+    }
 
     let out = write_doc(env, &work, &sha, doc, &rendered, assets)?;
     Ok(Output {
@@ -1077,6 +1143,7 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
         images_reused: reused,
         images_skipped: skipped,
         images_failed: failed,
+        images_vector_failed: vector_failed,
         ..out
     })
 }
@@ -1173,5 +1240,6 @@ fn write_doc(
         images_reused: 0,
         images_skipped: 0,
         images_failed: 0,
+        images_vector_failed: 0,
     })
 }

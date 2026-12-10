@@ -189,9 +189,15 @@ fn fr11_pdf_pictures_with_captions_and_classification() {
         images[0].caption.as_deref(),
         Some("Figur 1: Flödesschema från källa till mål.")
     );
-    assert_eq!(images[0].classification.as_deref(), Some("flow_chart"));
+    assert_eq!(
+        images[0].classification.as_ref().map(|c| c.class.as_str()),
+        Some("flow_chart")
+    );
     assert_eq!(images[0].text.as_deref(), Some("Källa\nMål"));
-    assert_eq!(images[1].classification.as_deref(), Some("other"));
+    assert_eq!(
+        images[1].classification.as_ref().map(|c| c.class.as_str()),
+        Some("other")
+    );
     // Bildtexten skrivs bara en gång (i bilden, inte som stycke).
     assert_eq!(count_containing(&m.blocks, "Figur 1:"), 1);
     assert_eq!(count_containing(&m.blocks, "Figur 2:"), 1);

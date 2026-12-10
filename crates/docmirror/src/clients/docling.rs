@@ -644,7 +644,7 @@ impl DoclingConverter {
 /// Text i en bild (sida).
 struct PageText {
     text: Option<String>,
-    class: Option<String>,
+    class: Option<crate::model::Classification>,
     problem: Option<String>,
 }
 

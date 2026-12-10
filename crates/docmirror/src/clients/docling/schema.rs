@@ -238,8 +238,8 @@ pub struct Classification {
 pub struct Prediction {
     /// Klassnamn, t.ex. `flow_chart`.
     pub class_name: String,
-    /// Konfidens 0–1.
-    pub confidence: f64,
+    /// Konfidens 0–1 (saknas den räknas klassen som säker).
+    pub confidence: Option<f64>,
 }
 
 /// Svar från Python-`docling-serve` (`POST /v1/convert/file`) och compat-routen.

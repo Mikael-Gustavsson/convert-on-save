@@ -63,13 +63,20 @@ join_table_cell_lines = true    # radbrytningar i tabellceller slås ihop
 min_side_px = 32
 
 # Klassificering diagram/foto. Diagram vektoriseras, foton behålls som raster.
-# Tröskelvärdena är preliminära och kalibreras i utvärderingen.
+# Doclings klass (DocumentFigureClassifier, 26 klasser; i praktiken bara PDF-figurer)
+# används när den finns: photo_classes -> foto, heuristic_classes -> heuristiken
+# avgör, alla övriga (diagram, ritningar, kartor, tabeller, skärmbilder, logotyper …)
+# -> diagram. Utan klass avgör en heuristik på pixlarna: diagram om antalet unika
+# färger är högst diagram_max_unique_colors ELLER andelen plana punkter är minst
+# diagram_min_flat_ratio. Bilder som inte går att avkoda blir foto.
+# Tröskelvärdena är kalibrerade mot korpusen och justeras i utvärderingen.
 [images.classification]
-use_docling_classifier = true       # Doclings klass används när den finns (bara PDF-figurer)
-photo_classes = ["photograph"]      # Docling-klasser som räknas som foto
+use_docling_classifier = true
+photo_classes = ["photograph"]
+heuristic_classes = ["other", "full_page_image", "page_thumbnail"]
 min_confidence = 0.3                # lägre konfidens -> heuristiken avgör
 diagram_max_unique_colors = 1024    # heuristik: få unika färger tyder på diagram
-diagram_min_edge_ratio = 0.05       # heuristik: hög kantandel tyder på diagram
+diagram_min_flat_ratio = 0.8        # heuristik: stora plana ytor tyder på diagram
 
 # Gemensamt för alla HTTP-anrop: tidsgräns för anslutning och omförsök med backoff.
 [http]
@@ -116,9 +123,14 @@ min_chars_per_page = 50
 
 [svg]
 # Vektorisering med Unlimited-SVG i svg-worker. Flagga: --no-svg / DOCMIRROR_NO_SVG.
+# Diagram vektoriseras, foton behålls som raster. svg_params i indexet (dedup) är en
+# hash av model, model_repo, model_revision, temperature, retry_temperature,
+# max_tokens, max_svg_bytes, prompten och förbehandlingen: ändras något av dem
+# genereras SVG:erna om vid nästa konvertering (annars bara med --force-svg).
 enabled = true
 url = "http://svg-worker:8000/v1"
-model = "Unlimited-SVG"
+model = "Unlimited-SVG"                # --served-model-name i svg-worker
+model_repo = "baidu/Unlimited-SVG"     # står i indexet som model = "<repo>@<revision>"
 model_revision = "b639846504cd82058351bd2db65da17c4a848b6c"
 temperature = 0.0          # Unlimited-SVG rekommenderar 0–0,3 för diagram och ritningar
 retry_temperature = 0.3    # det enda omförsöket; 0 skulle ge samma svar igen

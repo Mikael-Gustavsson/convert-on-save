@@ -3,18 +3,23 @@
 //!
 //! [`ImageProcessor`] är sömmen mot pipelinen: den tar emot en bild ur ett
 //! [`ConvertedDocument`](crate::model::ConvertedDocument) och returnerar var bilden
-//! hamnade ([`ProcessedImage`]). WP4 levererar [`RasterProcessor`] (originalraster,
-//! byte för byte). WP7 lägger en SVG-processor framför den (klassificering, `svg-worker`,
-//! validering) som faller tillbaka på `RasterProcessor`.
+//! hamnade ([`ProcessedImage`]). [`RasterProcessor`] lagrar originalrastret byte för
+//! byte. [`vector::SvgProcessor`] (WP7) ligger framför den: klassificering
+//! ([`classify`]), förbehandling ([`preprocess`]), `svg-worker` och validering, med
+//! `RasterProcessor` som reserv för foton och misslyckade SVG:er.
 //!
 //! **Dimensioner** läses ur filhuvudet för PNG, JPEG, GIF, WebP, TIFF och BMP med egen
-//! kod (cirka 100 rader), i stället för crate:n `image`: inget behöver avkodas för
-//! tröskeln, och `image` behövs först i WP7 (klassificeringsheuristik).
+//! kod (cirka 100 rader): tröskeln kräver ingen avkodning. Pixlar avkodas (crate:n
+//! `image`) först för klassificeringen och SVG-förbehandlingen.
 //!
-//! **Deduplicering:** samma `image_sha256` ger samma asset-id ([`AssetLookup`]). Ett
-//! återanvänt asset vars fil saknas skrivs om på samma sökväg (byten är desamma).
+//! **Deduplicering:** samma `image_sha256` ger samma rasterasset ([`AssetLookup`]);
+//! vektorassets dedupliceras på `(image_sha256, svg_params)`. Ett återanvänt
+//! rasterasset vars fil saknas skrivs om på samma sökväg (byten är desamma).
 
+pub mod classify;
 pub mod multipage;
+pub mod preprocess;
+pub mod vector;
 
 use std::path::Path;
 
@@ -23,7 +28,7 @@ use thiserror::Error;
 use crate::converters::BoxFuture;
 use crate::fsio;
 use crate::index::{AssetKind, AssetMode, AssetRecord, AssetStatus, Id};
-use crate::model::ImageData;
+use crate::model::{Classification, ImageData};
 
 /// Rasterformat som känns igen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,6 +219,16 @@ pub trait AssetLookup: Send + Sync {
     fn find_raster(&self, image_sha256: &str) -> Option<AssetRecord>;
     /// Ett lyckat vektorasset med samma `(image_sha256, svg_params)` (WP7).
     fn find_vector(&self, image_sha256: &str, svg_params: &str) -> Option<AssetRecord>;
+    /// Ett vektorasset för samma bild oavsett `svg_params` (för att behålla id:t vid
+    /// `--force-svg` eller ändrade parametrar). Standard: inget.
+    fn find_vector_by_image(&self, _image_sha256: &str) -> Option<AssetRecord> {
+        None
+    }
+    /// Sant om assetet skapades (eller genererades om) under den här körningen.
+    /// Standard: nej.
+    fn is_new(&self, _id: &Id) -> bool {
+        false
+    }
     /// Registrerar ett nyss skapat asset, så att senare bilder i körningen hittar det.
     /// Returnerar det gällande assetet för samma bild: `asset` självt, eller ett som en
     /// samtidig uppgift hann registrera först (då ska anroparen använda det och ta
@@ -234,7 +249,7 @@ pub struct ImageContext<'a> {
     /// Generera om SVG även om `svg_params` är oförändrade (`--force-svg`).
     pub force_svg: bool,
     /// Klass från konverteraren (Doclings bildklassificering), om någon.
-    pub classification: Option<&'a str>,
+    pub classification: Option<&'a Classification>,
     /// Deduplicering.
     pub assets: &'a dyn AssetLookup,
 }
@@ -268,34 +283,105 @@ pub struct ProcessedImage {
     pub link_target_path: Option<String>,
     /// Utfall.
     pub status: ImageStatus,
+    /// Vektoriseringen misslyckades (orsak) och bilden lagrades som raster; dokumentet
+    /// blir `partial`.
+    pub vector_failed: Option<String>,
 }
 
 impl ProcessedImage {
-    fn skipped(reason: String) -> Self {
+    pub(crate) fn skipped(reason: String) -> Self {
         Self {
             asset: None,
             link_target_path: None,
             status: ImageStatus::Skipped { reason },
+            vector_failed: None,
         }
     }
 
-    fn failed(reason: String) -> Self {
+    pub(crate) fn failed(reason: String) -> Self {
         Self {
             asset: None,
             link_target_path: None,
             status: ImageStatus::Failed { reason },
+            vector_failed: None,
         }
     }
 }
 
 /// Bildflödet.
 pub trait ImageProcessor: Send + Sync {
-    /// Behandlar en bild: tröskel, dedup, lagring.
+    /// Behandlar en bild: tröskel, klassificering, dedup, lagring.
     fn process<'a>(
         &'a self,
         img: &'a ImageData,
         ctx: &'a ImageContext<'a>,
     ) -> BoxFuture<'a, Result<ProcessedImage, ImageError>>;
+
+    /// Kontroll av tjänster innan något skrivs (t.ex. att `svg-worker` serverar rätt
+    /// modell). Fel avbryter körningen. Standard: inget att kontrollera.
+    fn preflight(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Format och dimensioner (om de gick att läsa) för en bild som ska lagras.
+pub(crate) type Probed = (ImageFormat, Option<(u32, u32)>);
+
+/// Format och dimensioner för en bild, eller utfallet om den inte ska lagras
+/// (okänt format, under tröskeln).
+pub(crate) fn probe(
+    img: &ImageData,
+    ctx: &ImageContext<'_>,
+) -> Result<Probed, Box<ProcessedImage>> {
+    let Some(format) = ImageFormat::detect(&img.bytes) else {
+        return Err(Box::new(ProcessedImage::failed(format!(
+            "okänt bildformat (angiven typ {})",
+            if img.mime.is_empty() {
+                "saknas"
+            } else {
+                &img.mime
+            }
+        ))));
+    };
+    let dims = format.dimensions(&img.bytes);
+    if let Some((w, h)) = dims
+        && w.min(h) < ctx.min_side_px
+    {
+        return Err(Box::new(ProcessedImage::skipped(format!(
+            "bilden är {w}×{h} px, under tröskeln {} px",
+            ctx.min_side_px
+        ))));
+    }
+    if dims.is_none() {
+        tracing::warn!(
+            source_path = ctx.source_path,
+            format = format.name(),
+            "cannot read image dimensions; storing without size check"
+        );
+    }
+    Ok((format, dims))
+}
+
+/// Hur ett rasterasset ska märkas i indexet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RasterMeta {
+    /// Klass.
+    pub kind: AssetKind,
+    /// `ok` eller `vector_failed`.
+    pub status: AssetStatus,
+    /// Vid `vector_failed` efter ett ogiltigt modellsvar: parametrarna som misslyckades
+    /// (samma parametrar försöks inte igen utan `--force-svg`).
+    pub svg_params: Option<String>,
+}
+
+impl Default for RasterMeta {
+    fn default() -> Self {
+        Self {
+            kind: AssetKind::Unknown,
+            status: AssetStatus::Ok,
+            svg_params: None,
+        }
+    }
 }
 
 /// Lagrar bilder som originalraster under `_assets/`, byte för byte.
@@ -303,38 +389,27 @@ pub trait ImageProcessor: Send + Sync {
 pub struct RasterProcessor;
 
 impl RasterProcessor {
-    /// Synkron kärna (anropas också av WP7:s SVG-processor som reserv).
+    /// Synkron kärna utan klassificering (`kind` = `unknown`).
     pub fn process_sync(
         &self,
         img: &ImageData,
         ctx: &ImageContext<'_>,
     ) -> Result<ProcessedImage, ImageError> {
-        let Some(format) = ImageFormat::detect(&img.bytes) else {
-            return Ok(ProcessedImage::failed(format!(
-                "okänt bildformat (angiven typ {})",
-                if img.mime.is_empty() {
-                    "saknas"
-                } else {
-                    &img.mime
-                }
-            )));
+        self.store(img, ctx, &RasterMeta::default())
+    }
+
+    /// Tröskel, dedup och lagring med given märkning (används också av
+    /// [`vector::SvgProcessor`] för foton och som reserv).
+    pub fn store(
+        &self,
+        img: &ImageData,
+        ctx: &ImageContext<'_>,
+        meta: &RasterMeta,
+    ) -> Result<ProcessedImage, ImageError> {
+        let (format, dims) = match probe(img, ctx) {
+            Ok(p) => p,
+            Err(outcome) => return Ok(*outcome),
         };
-        let dims = format.dimensions(&img.bytes);
-        if let Some((w, h)) = dims
-            && w.min(h) < ctx.min_side_px
-        {
-            return Ok(ProcessedImage::skipped(format!(
-                "bilden är {w}×{h} px, under tröskeln {} px",
-                ctx.min_side_px
-            )));
-        }
-        if dims.is_none() {
-            tracing::warn!(
-                source_path = ctx.source_path,
-                format = format.name(),
-                "cannot read image dimensions; storing without size check"
-            );
-        }
         let (width, height) = dims.unwrap_or((0, 0));
         let sha = fsio::sha256_hex(&img.bytes);
 
@@ -350,6 +425,7 @@ impl RasterProcessor {
                 link_target_path: Some(existing.path.clone()),
                 asset: Some(existing),
                 status: ImageStatus::Stored { reused: true },
+                vector_failed: None,
             });
         }
 
@@ -363,14 +439,14 @@ impl RasterProcessor {
             key: id,
             path: path.clone(),
             image_sha256: sha,
-            svg_params: None,
-            kind: AssetKind::Unknown,
+            svg_params: meta.svg_params.clone(),
+            kind: meta.kind,
             mode: AssetMode::Raster,
             format: format.name().to_owned(),
             width,
             height,
             bytes: img.bytes.len() as u64,
-            status: AssetStatus::Ok,
+            status: meta.status,
             model: None,
             temperature: None,
         };
@@ -382,12 +458,14 @@ impl RasterProcessor {
                 link_target_path: Some(canonical.path.clone()),
                 asset: Some(canonical),
                 status: ImageStatus::Stored { reused: true },
+                vector_failed: None,
             });
         }
         Ok(ProcessedImage {
             asset: Some(asset),
             link_target_path: Some(path),
             status: ImageStatus::Stored { reused: false },
+            vector_failed: None,
         })
     }
 }

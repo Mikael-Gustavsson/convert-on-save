@@ -22,7 +22,7 @@ use crate::clients::docling::mapper::MapOptions;
 use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
 use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
-use crate::images::RasterProcessor;
+use crate::images::vector::SvgProcessor;
 use crate::model::Route;
 use crate::pipeline::{self, RunOptions, Services};
 
@@ -30,7 +30,9 @@ use crate::pipeline::{self, RunOptions, Services};
 /// för native-vägen och, om VLM är påslagen, samma klient med `pipeline=vlm` för
 /// VLM-vägen. Med `--no-vlm` är VLM-vägen en [`UnsupportedConverter`] (routern väljer
 /// den då aldrig). Med VLM påslagen kontrollerar VLM-konverterarens `preflight` att
-/// `granite-vlm` (`vlm.url`) serverar modellen för `--model` ([`VlmCheck`]).
+/// `granite-vlm` (`vlm.url`) serverar modellen för `--model` ([`VlmCheck`]). Bildflödet är
+/// [`SvgProcessor`]: klassificering och, med SVG påslagen, `svg-worker` (vars `preflight`
+/// kontrollerar `svg.model`).
 pub fn default_services(config: &Config) -> anyhow::Result<Services> {
     let client = Arc::new(DoclingClient::from_config(config)?);
     let map = MapOptions {
@@ -54,7 +56,7 @@ pub fn default_services(config: &Config) -> anyhow::Result<Services> {
             vlm,
             unsupported: Arc::new(UnsupportedConverter::new()),
         },
-        images: Arc::new(RasterProcessor),
+        images: Arc::new(SvgProcessor::from_config(config)?),
     })
 }
 

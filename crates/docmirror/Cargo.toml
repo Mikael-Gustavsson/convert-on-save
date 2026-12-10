@@ -33,6 +33,8 @@ reqwest.workspace = true
 rustls.workspace = true
 tiff.workspace = true
 png.workspace = true
+image.workspace = true
+quick-xml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

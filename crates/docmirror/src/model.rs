@@ -189,7 +189,27 @@ pub struct ImageBlock {
     /// Text i bilden (OCR/VLM), blir ett `docmirror:image-text`-block.
     pub text: Option<String>,
     /// Klass från backenden (t.ex. Doclings bildklassificering), om någon.
-    pub classification: Option<String>,
+    pub classification: Option<Classification>,
+}
+
+/// En bildklass från backenden (Doclings DocumentFigureClassifier: 26 klasser, t.ex.
+/// `flow_chart`, `photograph`). Tolkas av [`crate::images::classify`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Classification {
+    /// Klassnamnet, t.ex. `flow_chart`.
+    pub class: String,
+    /// Konfidens 0–1, om backenden anger den.
+    pub confidence: Option<f64>,
+}
+
+impl Classification {
+    /// En klass utan konfidens.
+    pub fn new(class: impl Into<String>) -> Self {
+        Self {
+            class: class.into(),
+            confidence: None,
+        }
+    }
 }
 
 /// Råa bildbyte som konverteraren levererade dem.

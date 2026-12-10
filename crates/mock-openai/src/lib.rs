@@ -17,8 +17,10 @@
 //! serverade ger 404 som i vLLM.
 //!
 //! **Loggning:** varje anrop till `/v1/*` (utom hälsokontroller) skrivs som en
-//! JSON-rad till stdout med `model`, `prompt`, `temperature`, `max_tokens`, `stream`,
-//! antal bilder m.m., så att tester kan kontrollera vad Docling/docmirror skickade.
+//! JSON-rad till stdout med `model`, `prompt`, `temperature`, `top_p`, `top_k`,
+//! `repetition_penalty`, `max_tokens`, `stream`, antal bilder, bild-URL:ens prefix
+//! m.m., så att tester kan kontrollera vad Docling/docmirror skickade. In-process kan
+//! hela anropen dessutom samlas in med [`serve_recorded`].
 //!
 //! **HTTP:** handskrivet HTTP/1.1 på tokio (Content-Length eller chunked i
 //! anropet, `Connection: close` i svaret). Det räcker för reqwest och docling-rs och
@@ -145,20 +147,34 @@ impl MockConfig {
     }
 }
 
+/// Kroppen (JSON) för varje `POST /v1/chat/completions`, i ankomstordning.
+pub type Recorded = Arc<Mutex<Vec<Value>>>;
+
 /// Tillstånd som delas mellan anslutningarna.
 #[derive(Debug)]
 struct State {
     config: MockConfig,
     seen_images: Mutex<HashSet<u64>>,
     counter: AtomicU64,
+    recorded: Recorded,
 }
 
 /// Kör servern på `listener` tills processen avslutas.
 pub async fn serve(listener: TcpListener, config: MockConfig) -> io::Result<()> {
+    serve_recorded(listener, config, Recorded::default()).await
+}
+
+/// Som [`serve`], men varje chat-anrops kropp sparas i `recorded` (för tester).
+pub async fn serve_recorded(
+    listener: TcpListener,
+    config: MockConfig,
+    recorded: Recorded,
+) -> io::Result<()> {
     let state = Arc::new(State {
         config,
         seen_images: Mutex::new(HashSet::new()),
         counter: AtomicU64::new(0),
+        recorded,
     });
     loop {
         let (stream, _) = listener.accept().await?;
@@ -485,13 +501,22 @@ async fn chat<W: AsyncWriteExt + Unpin>(w: &mut W, state: &State, body: &[u8]) -
         "model": model,
         "prompt": prompt,
         "temperature": req["temperature"],
+        "top_p": req["top_p"],
+        "top_k": req["top_k"],
+        "repetition_penalty": req["repetition_penalty"],
         "max_tokens": req["max_tokens"],
+        "image_url_prefix": images.first().map(|u| u.chars().take(22).collect::<String>()),
         "stream": stream,
         "images": images.len(),
         "image_bytes": images.iter().map(String::len).sum::<usize>(),
         "skip_special_tokens": req["skip_special_tokens"],
         "mm_processor_kwargs": req["mm_processor_kwargs"],
     }));
+    state
+        .recorded
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(req.clone());
     let served = &state.config.served_model;
     if let Some(m) = &model
         && m != served

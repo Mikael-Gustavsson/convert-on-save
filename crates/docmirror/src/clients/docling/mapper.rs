@@ -35,7 +35,7 @@
 use std::collections::HashSet;
 
 use super::schema::{DoclingDocument, PictureItem, Prov, Ref, TableItem, Target, TextItem};
-use crate::model::{Block, Counts, ImageBlock, ImageData, Location};
+use crate::model::{Block, Classification, Counts, ImageBlock, ImageData, Location};
 
 /// Inställningar för mappningen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,19 +177,22 @@ pub fn all_text(doc: &DoclingDocument, opts: &MapOptions) -> String {
 }
 
 /// Första bildens klass, om Docling klassificerade någon bild.
-pub fn first_classification(doc: &DoclingDocument) -> Option<String> {
+pub fn first_classification(doc: &DoclingDocument) -> Option<Classification> {
     doc.pictures.iter().find_map(classification)
 }
 
-fn classification(p: &PictureItem) -> Option<String> {
+fn classification(p: &PictureItem) -> Option<Classification> {
     p.meta
         .as_ref()?
         .classification
         .as_ref()?
         .predictions
         .first()
-        .map(|pr| pr.class_name.clone())
-        .filter(|c| !c.is_empty())
+        .filter(|pr| !pr.class_name.is_empty())
+        .map(|pr| Classification {
+            class: pr.class_name.clone(),
+            confidence: pr.confidence,
+        })
 }
 
 /// Största rekursionsdjup (skydd mot cykler i trasiga dokument).

@@ -95,6 +95,19 @@ pub fn check(dst: &Path) -> Result<(), Vec<String>> {
     for a in index.assets() {
         if !asset_files.contains(&a.path) {
             errors.push(format!("asset record {} has no file {}", a.key, a.path));
+        } else if a.path.ends_with(".svg") {
+            // Invariant 14: SVG:n bär sitt asset-id i <metadata> och är giltig.
+            match fs::read_to_string(dst.join(&a.path)) {
+                Ok(svg) => {
+                    if !svg.contains(&format!("\"asset\":\"{}\"", a.key)) {
+                        errors.push(format!("SVG {} lacks <metadata> with its asset id", a.path));
+                    }
+                    if let Err(e) = crate::svg_validate::validate(&svg, u64::MAX) {
+                        errors.push(format!("SVG {} is invalid: {e}", a.path));
+                    }
+                }
+                Err(e) => errors.push(format!("cannot read {}: {e}", a.path)),
+            }
         }
     }
     for f in &asset_files {

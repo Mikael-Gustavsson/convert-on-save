@@ -104,3 +104,9 @@ Iakttagelser (native-vägen, CPU):
 - Tesseract gav ett mindre OCR-fel i TIFF:en ("äv" i stället för "av"); sökorden är valda så att de inte påverkas.
 - Fotot (`fjallbild.jpg`) ger inga `pictures[]` och ingen klassificering. Klassificering av fristående bilder måste göras i docmirror (heuristik).
 - Tankstreck (–) i PDF-rubriker och HTML blir bindestreck (-) i Doclings text.
+
+## `images/`
+
+| Fil | Ursprung | Används av |
+|---|---|---|
+| `pptx-org-chart.png` | Organisationsschemat i `presentationer/Projektöversikt.pptx` så som `docling-rs-serve:2.100.1` levererar det (PNG-data-URI i `pictures[0]`, 1400×700, avkodad byte för byte); i `docling-responses/corpus/projektoversikt.json` är bilden ersatt med 1×1 | Klassificeringsheuristiken (`images::classify`, ska bli `diagram`) |

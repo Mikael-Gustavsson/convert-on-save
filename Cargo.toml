@@ -32,6 +32,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # Uppdelning av flersidig TIFF (WP5): rena Rust-avkodare, bara de komprimeringar som behövs.
 tiff = { version = "0.11", default-features = false, features = ["fax", "lzw", "deflate"] }
 png = "0.18"
+# Avkodning, EXIF-orientering och skalning för klassificering och SVG-förbehandling (WP7);
+# bara rena Rust-kodekar, ingen rayon.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff"] }
+# Validering av SVG från svg-worker (WP7).
+quick-xml = "0.42"
 # Bara i tester: HTTP-mock för Docling.
 wiremock = "0.6"
 # Glob-mönster för exclude och temp-filer.
@@ -58,3 +63,20 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+# Bildavkodning och skalning (klassificering, SVG-förbehandling) är mycket långsam utan
+# optimering; testerna i dev-profilen skalar bilder till 2048×2048.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3

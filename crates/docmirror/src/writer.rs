@@ -14,8 +14,10 @@
 //! 3. Blocken, åtskilda av tomma rader: lägesmarkörer `<!-- docmirror:loc page=3 -->`
 //!    på egen rad, rubriker, ett stycke per rad, listor, Markdown-tabeller (`|` escapas,
 //!    radbrytningar i celler slås ihop), kod i staket, bilder som
-//!    `![bildtext eller filnamn](../_assets/xx/<id>.<ext>)` följt av bildtextblocket
-//!    `<!-- docmirror:image-text <id> -->` … `<!-- /docmirror:image-text -->`.
+//!    `![bildtext eller "Bild N"](../_assets/xx/<id>.<ext>)` (N = bildens ordningsnummer
+//!    i dokumentet, aldrig filnamnet) följt av bildtextblocket
+//!    `<!-- docmirror:image-text <id> -->` … `<!-- /docmirror:image-text -->` med en rad
+//!    per OCR-rad (tomma rader och lösa tabellstreck `|` i radens början/slut tas bort).
 //!    Överhoppade och misslyckade bilder blir en HTML-kommentar
 //!    (`<!-- docmirror:image-skipped … -->`, `<!-- docmirror:image-failed … -->`).
 //! 4. `unsupported`/`failed` utan innehåll: en förklarande rad efter källraden.
@@ -313,20 +315,30 @@ fn render_code(code: &str, norm: &NormalizeConfig) -> String {
     format!("{fence}\n{}\n{fence}", code.trim_end_matches('\n'))
 }
 
+/// En OCR-rad utan lösa tabellstreck: `| Styrgrupp |` → `Styrgrupp` (Tesseract läser
+/// ramar och boxkanter som `|`). Streck inne i raden lämnas.
+fn strip_pipes(line: &str) -> &str {
+    line.trim_matches(|c: char| c == '|' || c.is_whitespace())
+}
+
+/// Bildens text: en rad per OCR-rad, utan tomma rader och lösa tabellstreck.
+pub fn image_text(s: &str, norm: &NormalizeConfig) -> String {
+    text::normalize(s, norm)
+        .lines()
+        .map(strip_pipes)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn render_image(
     img: &ImageBlock,
+    ordinal: usize,
     rendered: Option<&RenderedImage>,
     md_path: &str,
     norm: &NormalizeConfig,
 ) -> String {
-    let norm_text = |s: &str| {
-        text::normalize(s, norm)
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+    let norm_text = |s: &str| image_text(s, norm);
     let text = img.text.as_deref().map(norm_text).filter(|t| !t.is_empty());
     let caption = img
         .caption
@@ -336,8 +348,8 @@ fn render_image(
     let mut out = Vec::new();
     match rendered {
         Some(RenderedImage::Linked { id, target }) => {
-            let file_name = target.rsplit('/').next().unwrap_or(target);
-            let alt = caption.as_deref().unwrap_or(file_name);
+            let fallback = format!("Bild {ordinal}");
+            let alt = caption.as_deref().unwrap_or(&fallback);
             out.push(format!(
                 "![{}]({})",
                 link_text(alt),
@@ -382,6 +394,7 @@ pub fn render(
 
     let mut chunks: Vec<String> = Vec::new();
     let mut image_iter = images.iter();
+    let mut ordinal = 0usize;
     for block in &doc.blocks {
         let chunk = match block {
             Block::Loc(loc) => Some(loc_marker(loc)),
@@ -412,7 +425,16 @@ pub fn render(
             }
             Block::Table { rows, header } => render_table(rows, *header, norm),
             Block::Code(c) => Some(render_code(c, norm)),
-            Block::Image(img) => Some(render_image(img, image_iter.next(), meta.md_path, norm)),
+            Block::Image(img) => {
+                ordinal += 1;
+                Some(render_image(
+                    img,
+                    ordinal,
+                    image_iter.next(),
+                    meta.md_path,
+                    norm,
+                ))
+            }
         };
         chunks.extend(chunk);
     }
@@ -593,6 +615,59 @@ Projektledare
 ";
         assert_eq!(body, expected);
         assert!(md.contains("assets:\n  - \"w2h9c4r7m1x0kq5ndz8vbt3sfa\"\n"));
+    }
+
+    #[test]
+    fn fr11_alt_text_is_caption_or_ordinal_and_image_text_is_cleaned() {
+        let i = id();
+        let norm = NormalizeConfig::default();
+        let m = meta(&i, None, "x.pptx.md");
+        let img = |caption: Option<&str>, text: &str| {
+            Block::Image(ImageBlock {
+                data: ImageData {
+                    bytes: vec![],
+                    mime: String::new(),
+                },
+                caption: caption.map(str::to_owned),
+                text: Some(text.to_owned()),
+                classification: None,
+            })
+        };
+        let d = doc(vec![
+            img(None, "ikon"),
+            img(Some("Figur 2: Schema"), "a"),
+            img(
+                None,
+                "| Styrgrupp\n\n\nProjektledare |\n|\n  | Arbetsgrupp IT | Arbetsgrupp Juridik |  \n",
+            ),
+        ]);
+        let a = Id::parse("w2h9c4r7m1x0kq5ndz8vbt3sfa").unwrap();
+        let b = Id::parse("k8d2p0s7wn3xe5hg9r1fqv4cmb").unwrap();
+        let images = vec![
+            RenderedImage::Skipped("liten".into()),
+            RenderedImage::Linked {
+                id: a,
+                target: a.asset_path("png"),
+            },
+            RenderedImage::Linked {
+                id: b,
+                target: b.asset_path("svg"),
+            },
+        ];
+        let md = render(&d, &m, &images, &norm);
+        assert!(
+            md.contains("![Figur 2: Schema](_assets/w2/w2h9c4r7m1x0kq5ndz8vbt3sfa.png)"),
+            "{md}"
+        );
+        // Tredje bilden i dokumentet (även den överhoppade räknas), aldrig filnamnet.
+        assert!(
+            md.contains("![Bild 3](_assets/k8/k8d2p0s7wn3xe5hg9r1fqv4cmb.svg)\n"),
+            "{md}"
+        );
+        assert!(!md.contains("![k8d2"), "{md}");
+        assert!(md.contains(
+            "<!-- docmirror:image-text k8d2p0s7wn3xe5hg9r1fqv4cmb -->\nStyrgrupp\nProjektledare\nArbetsgrupp IT | Arbetsgrupp Juridik\n<!-- /docmirror:image-text -->"
+        ), "{md}");
     }
 
     #[test]

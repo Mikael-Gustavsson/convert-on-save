@@ -236,14 +236,18 @@ impl Default for ImagesConfig {
 pub struct ClassificationConfig {
     /// Använd Doclings bildklassificerare när backenden ger en klass.
     pub use_docling_classifier: bool,
-    /// Docling-klasser som räknas som foto; alla andra räknas som diagram.
+    /// Docling-klasser som räknas som foto.
     pub photo_classes: Vec<String>,
+    /// Docling-klasser som inte säger något om innehållet; heuristiken avgör. Alla
+    /// klasser som varken står här eller i `photo_classes` räknas som diagram.
+    pub heuristic_classes: Vec<String>,
     /// Lägsta konfidens för att Doclings klass ska användas; annars heuristik.
     pub min_confidence: f64,
     /// Heuristik: högst så här många unika färger för att räknas som diagram.
     pub diagram_max_unique_colors: u32,
-    /// Heuristik: minsta andel kantpixlar för att räknas som diagram.
-    pub diagram_min_edge_ratio: f64,
+    /// Heuristik: minsta andel plana punkter (grannar skiljer högst 2 per kanal) för
+    /// att räknas som diagram trots många färger (kantutjämning, JPEG-brus).
+    pub diagram_min_flat_ratio: f64,
 }
 
 impl Default for ClassificationConfig {
@@ -251,9 +255,14 @@ impl Default for ClassificationConfig {
         Self {
             use_docling_classifier: true,
             photo_classes: vec!["photograph".to_owned()],
+            heuristic_classes: vec![
+                "other".to_owned(),
+                "full_page_image".to_owned(),
+                "page_thumbnail".to_owned(),
+            ],
             min_confidence: 0.3,
             diagram_max_unique_colors: 1024,
-            diagram_min_edge_ratio: 0.05,
+            diagram_min_flat_ratio: 0.8,
         }
     }
 }
@@ -379,6 +388,8 @@ pub struct SvgConfig {
     pub url: String,
     /// `--served-model-name` i `svg-worker`.
     pub model: String,
+    /// Hugging Face-repot (för `model` i indexet).
+    pub model_repo: String,
     /// Låst Hugging Face-revision (ingår i `svg_params`).
     pub model_revision: String,
     /// Temperatur för första försöket.
@@ -401,6 +412,7 @@ impl Default for SvgConfig {
             enabled: true,
             url: "http://svg-worker:8000/v1".to_owned(),
             model: "Unlimited-SVG".to_owned(),
+            model_repo: "baidu/Unlimited-SVG".to_owned(),
             model_revision: "b639846504cd82058351bd2db65da17c4a848b6c".to_owned(),
             temperature: 0.0,
             retry_temperature: 0.3,
@@ -568,8 +580,8 @@ impl Config {
             self.images.classification.min_confidence,
         )?;
         ratio(
-            "images.classification.diagram_min_edge_ratio",
-            self.images.classification.diagram_min_edge_ratio,
+            "images.classification.diagram_min_flat_ratio",
+            self.images.classification.diagram_min_flat_ratio,
         )?;
 
         positive("http.connect_timeout_secs", self.http.connect_timeout_secs)?;

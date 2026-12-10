@@ -268,45 +268,26 @@ services:
       retries: 5
       start_period: 900s
 
-  # Unlimited-SVG i vLLM v0.33.0 med processor-patchen (applicerad vid build, WP7).
+  # Unlimited-SVG i vLLM v0.33.0 med processor-patchen (applicerad vid build, WP7;
+  # docker/svg-worker.Dockerfile). Avbildens startskript (docker/svg-worker/serve.sh)
+  # kör `vllm serve baidu/Unlimited-SVG --revision b6398465…` med flaggorna ur
+  # Unlimited-SVG:s README (--served-model-name Unlimited-SVG, --trust-remote-code,
+  # --max-num-seqs 1, --max-model-len 32768 …), --host 0.0.0.0 och port 8000.
+  # Miljön (VLLM_USE_V2_MODEL_RUNNER=0, TRITON_ALLOW_NON_CONSTEXPR_GLOBALS=1,
+  # LD_LIBRARY_PATH med cuDNN, HF_HOME=/models, HF_HUB_OFFLINE=1) sätts i avbilden.
+  # SVG_GPU_MEMORY_UTILIZATION (standard 0.55) är preliminärt: 0.55 + 0.30 (granite-vlm)
+  # på ett kort, verifieras på GPU-maskin.
   svg-worker:
     <<: *gpu
     build:
       context: ./docker
       dockerfile: svg-worker.Dockerfile
+      target: runtime
     image: docmirror-svg-worker:local
     profiles: [gpu]
-    command:
-      - baidu/Unlimited-SVG
-      - --revision
-      - b639846504cd82058351bd2db65da17c4a848b6c
-      - --served-model-name
-      - Unlimited-SVG
-      - --trust-remote-code
-      - --no-enable-prefix-caching
-      - --mm-processor-cache-gb
-      - "0"
-      - --limit-mm-per-prompt
-      - '{"image":1}'
-      - --max-model-len
-      - "32768"
-      - --max-num-seqs
-      - "1"
-      # Preliminärt: 0.55 + 0.30 (granite-vlm). Verifieras på GPU-maskin.
-      - --gpu-memory-utilization
-      - "0.55"
-      - --compilation-config
-      - '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8]}'
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
     environment:
-      HF_HOME: /models
-      HF_HUB_OFFLINE: "1"
       CUDA_VISIBLE_DEVICES: "0"
-      VLLM_USE_V2_MODEL_RUNNER: "0"
-      TRITON_ALLOW_NON_CONSTEXPR_GLOBALS: "1"
+      SVG_GPU_MEMORY_UTILIZATION: ${SVG_GPU_MEMORY_UTILIZATION:-0.55}
     volumes:
       - models:/models
     shm_size: 8gb
@@ -421,7 +402,9 @@ services:
       DOCLING_URL: http://docling:5001
     command: ["cargo", "test", "--locked", "--", "--ignored", "docling_live"]
 
-  # VLM-vägen genom riktig docling-rs-serve mot mock-granite (testet vlm_mock_live).
+  # VLM- och SVG-vägen genom riktig docling-rs-serve mot mock-granite och mock-svg
+  # (testerna vlm_mock_live och svg_mock_live). MOCK_SVG ska vara samma som mock-svg
+  # startades med (ok eller broken); svg_mock_live väljer förväntningar efter den.
   itest-mock:
     <<: *dev
     profiles: [mock]
@@ -430,12 +413,16 @@ services:
         condition: service_healthy
       mock-granite:
         condition: service_healthy
+      mock-svg:
+        condition: service_healthy
     networks: [backend, default]
     environment:
       DOCLING_URL: http://docling:5001
       VLM_URL: http://granite-vlm:8000/v1
+      SVG_URL: http://svg-worker:8000/v1
+      MOCK_SVG: ${MOCK_SVG:-ok}
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
-    command: ["cargo", "test", "--locked", "--test", "vlm_live", "--", "--ignored", "vlm_mock_live", "--nocapture"]
+    command: ["cargo", "test", "--locked", "--test", "vlm_live", "--test", "svg_live", "--", "--ignored", "mock_live", "--nocapture"]
 
   # Genererar testkorpusen tests/fixtures/corpus/ och tests/fixtures/questions.jsonl
   # (WP2). Python och låsta bibliotek i egen avbild; skriptet bind-monteras.
