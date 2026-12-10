@@ -1,0 +1,25 @@
+Tredjepartslicenser för docmirror
+=================================
+
+Genererad av cargo-about vid bygget av runtime-avbilden (docker/docmirror.Dockerfile,
+steget `licenses`, konfiguration about.toml). docmirror själv: /licenses/LICENSE (MIT).
+Third-party licenses for the crates statically linked into /docmirror.
+
+Översikt / Overview
+-------------------
+{{#each overview}}
+- {{{name}}} ({{id}}): {{count}} crate(s)
+{{/each}}
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}} ({{id}})
+
+Används av / Used by:
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

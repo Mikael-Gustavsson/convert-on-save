@@ -30,7 +30,7 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 
 | Modul | Ansvar | WP |
 |---|---|---|
-| `cli` | `clap`-gränssnitt: `convert`, `evaluate`, `healthcheck` | 1 |
+| `cli` | `clap`-gränssnitt: `convert`, `evaluate`, `check`, `healthcheck` | 1, 9 |
 | `config` | Typad konfiguration (TOML + standardvärden + överstyrning från miljö/CLI), validering | 1 |
 | `paths` | NFC, kollisioner (`~<6 tecken>`), reserverade namn, `SRC` som sökväg/`file://`, relativa länkar, `source_url` | 3 |
 | `index` | `_index.jsonl`, journal, avstämning, ID-generering | 3 |
@@ -163,7 +163,7 @@ docker compose --profile dev run --rm itest   # cargo test -- --ignored docling_
 docker compose --profile dev down             # stoppar docling igen
 ```
 
-Invarianterna för ett befintligt `DST` (t.ex. efter en körning med runtime-avbilden) kontrolleras med `docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test cargo test --locked --test docling_live -- --ignored check_dst_from_env`.
+Invarianterna för ett befintligt `DST` kontrolleras med runtime-avbilden: `docker compose --profile cpu run --rm --no-deps docmirror-cpu check /dst` (slutkod 0 = inga brott, 1 = brott; brotten listas i JSON-raden `{"check":…}`). Samma kontroll som test: `docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test cargo test --locked --test docling_live -- --ignored check_dst_from_env`.
 
 Frågekontrollen (`questions.jsonl`, samma implementation som `evaluate`: sökord skiftlägesokänsligt på samma rad i alla `.md`, källa ur frontmatter, läge ur närmaste markör) och invarianterna mot ett befintligt `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` godtar namngivna missar (t.ex. i profilen `mock`, där mock-VLM:en ersätter den skannade PDF:ens text):
 
@@ -203,6 +203,13 @@ docker compose --profile gpu up -d docling granite-vlm
 docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
   -e VLM_URL=http://granite-vlm:8000/v1 -e DOCMIRROR_VLM_MODEL=500m itest \
   cargo test --locked --test vlm_live -- --ignored gpu_live_granite --nocapture
+```
+
+Release-kontroll (PRD avsnitt 10; release-agenten `.claude/agents/release.md` kör den före tagg och GitHub-release):
+
+```sh
+scripts/release-check.sh [--allow-dirty] [--gpu] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
+# sammanfattning: <tmp>/release-check-summary.md, loggar: <tmp>/logs/<steg>.log
 ```
 
 ### Konfiguration
@@ -260,7 +267,7 @@ Implementationsval i WP1:
 - **`SRC_PATH`/`DST_PATH`** har ett medvetet ogiltigt standardvärde i compose i stället för `${VAR:?}`, eftersom compose annars fallerar även för `dev`-profilen.
 - **`svg.retry_temperature = 0.3`**: det enda omförsöket görs med högre temperatur, eftersom temperatur 0 ger samma svar igen.
 - **`--force-svg` tillsammans med avstängd SVG** ger fel vid körning (inte i `clap`), eftersom `DOCMIRROR_NO_SVG=false` annars räknas som angiven.
-- **Licenser i runtime-avbilden:** `LICENSE` och en genererad lista över tredjepartscrates med licens (`/licenses/THIRD-PARTY-CRATES.txt`, från `cargo tree`). Fullständiga licenstexter (t.ex. `cargo-about`) tas upp i WP9.
+- **Licenser i runtime-avbilden:** `LICENSE` och en genererad lista över tredjepartscrates med licens (`/licenses/THIRD-PARTY-CRATES.txt`, från `cargo tree`). Fullständiga licenstexter (t.ex. `cargo-about`) tas upp i WP9. (Löst i WP9: `/licenses/THIRD-PARTY-LICENSES.txt`.)
 
 
 Implementationsval i WP3 (2026-12-10):
@@ -349,13 +356,25 @@ Implementationsval i WP8 (2026-12-10):
 - **`reports/`** i repot innehåller incheckade exempelrapporter (inte i `.gitignore`, men i `.dockerignore`).
 - **Resultat:** korpusen med runtime-avbilden, rapporterna i `reports/`. Profilen `cpu` (`reports/eval-2026-12-10-cpu.md`, `rs`, Tesseract `swe`, ingen VLM/SVG): 14 dokument, 12 `ok` och 2 `unsupported` (ZIP, DWG), frågor 25/25 (text 12/12, table 5/5, image-text 4/4, ocr 4/4), invarianterna håller, 18 av 18 sökord med å/ä/ö ordagrant, ingen misstänkt kodning; 15,4 s väggtid (0,9 filer/s; TIFF 10,6 s, PNG 6,7 s och PDF 5,3 s per fil är långsammast); 5 diagram och 1 foto som raster utan SVG-försök. Profilen `mock` med `MOCK_SVG=ok` (`reports/eval-2026-12-10-mock.md` + `eval-2026-12-10-mock/`, 144 kB): 12 `ok`, 2 `unsupported`, frågor 23/25 (bara q06/q07, mock-VLM:en ersätter den skannade PDF:ens text), 5/5 diagram till SVG (100 %), median och max 438 B (mockens fasta SVG), 0 av 51 bildtextord som `<text>` (mockens SVG har bara `VLM-MOCK-SVG`), invarianterna håller. Mockens siffror är inga kvalitetsmått; de riktiga SVG- och VLM-måtten kräver en GPU-maskin. Bildkatalogen döptes om till `eval-2026-12-10-mock/` vid kopieringen till repot (länkarna justerade).
 
+Implementationsval i WP9 (2026-12-10/11):
+
+- **`scripts/release-check.sh`** (POSIX sh; Git Bash och Linux; kräver bara docker, compose och git): steg a–h enligt skripthuvudet, stannar vid första fel, sammanfattning till `<tmp>/release-check-summary.md` (sökvägen skrivs ut), loggar per steg i `<tmp>/logs/`. Allt körs i ett eget compose-projekt `docmirror-rc-<pid>` med ett genererat överlägg (`<tmp>/compose.release.yaml`): `docmirror-cpu`/`docmirror-mock` använder `docmirror:release` och mockarna `docmirror-mock-openai:release` från steg c (användarens `:local`-taggar rörs inte), `/state` och `/reports` är bind-monteringar i temp, och `cargo-registry`/`cargo-target` är de befintliga volymerna `docmirror_cargo-*` (`external`), så att `itest` inte kompilerar från noll. `trap` kör `down -v --remove-orphans` och tar bort arbetskatalogen; kvar blir sammanfattning, loggar och rapporter. På Linux körs `docmirror` som anroparens uid:gid (annars går utdata i temp inte att ta bort utan root); i Git Bash sätts `MSYS_NO_PATHCONV=1` och värdsökvägar går genom `cygpath -m`. `--update-reports` kopierar de genererade rapporterna till `reports/`.
+- **Runtime-avbilden utan skal** kontrolleras på tre sätt: `--entrypoint /bin/sh` ska misslyckas, `docker export` får inte innehålla `bin/`, `sbin/`, `lib/`, `usr/` eller `sh`/`bash`/`ash`/`busybox`, och `/docmirror`, `/config/config.toml` och de tre licensfilerna ska finnas. `--version` ska vara exakt `docmirror <workspace.package.version>`.
+- **GPU-detektering (`--gpu`):** Docker Desktop på Windows registrerar runtime `nvidia` även utan GPU, så `docker info` räcker inte; provet är `docker run --gpus all docmirror:release --version` (fallerar med "WSL environment detected but no adapters were found" här). Utan GPU rapporteras steget `skipped (no GPU)`. Med GPU krävs volymen `docmirror_models` (från `fetch-models`). Nytt ignorerat test `gpu_live_svg` (riktig `svg-worker` på organisationsschemat, VLM av).
+- **`docmirror check DST`** (nytt underkommando): `invariants::check` i runtime-avbilden, JSON-rad `{"check":{"dst","ok","violations"}}` (eller text), slutkod 1 vid brott eller om `DST` inte går att läsa. Behövs eftersom avbilden saknar skal och testerna kräver verktygskedjan. Ersätter inte `check_dst_from_env` (frågekontrollen finns kvar som test).
+- **`evaluate --report-label LABEL`:** rapporten heter `eval-<datum>-<etikett>.md` med bildkatalogen `eval-<datum>-<etikett>/` (krock: `-<HHMMSS>` som tidigare). Etiketten är 1–40 tecken ur `A-Za-z0-9._-` utan inledande punkt. Därmed är rapporterna i `reports/` oredigerad utdata från release-kontrollen; den handredigerade mockrapporten (omdöpt bildkatalog) är borttagen. Datumet i containern var 2026-12-10, så filerna heter `eval-2026-12-10-cpu.md` och `eval-2026-12-10-mock.md`.
+- **Licenstexter:** steget `about-tool` installerar `cargo-about` 0.9.3 (`--locked --features cli`; utan `cli` byggs ingen binär), steget `licenses` kör `cargo about generate --locked --fail` för `crates/docmirror` med `about.toml` och `about.hbs` i roten (inte i `docker/`, som är undantagen i `.dockerignore`). Bara mål `x86_64-unknown-linux-musl`, utan dev- och byggberoenden, egna crates (`publish = false`) utelämnas. Tillåtna licenser: MIT, Apache-2.0, Unicode-3.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, 0BSD, Unlicense, Apache-2.0 WITH LLVM-exception, BSL-1.0; `workarounds = ["ring", "rustls"]`. Nyckeln `no-clearly-defined` finns inte i 0.9 (konfigurationen avvisas). Resultatet `/licenses/THIRD-PARTY-LICENSES.txt` (cirka 215 kB) ligger bredvid `THIRD-PARTY-CRATES.txt`. En ny licens bryter bygget med flit.
+- **Release-agenten** (`.claude/agents/release.md`): släpper bara när release-kontrollen är grön, version ur `[workspace.package]`, tagg `v<version>` får inte finnas, `CHANGELOG.md`-post genereras ur `git log` per arbetspaket om den saknas (egen commit som måste gå igenom pre-commit-hooken), annoterad tagg, `gh release create --verify-tag` med ändringar, testresultat, kända begränsningar och länkar till rapporterna; HTTPS-remoten med gh:s credential helper, aldrig force-push, omskrivning eller `--no-verify`.
+- **`README.md` och `CHANGELOG.md`** (svenska, Keep a Changelog). Versionen är fortfarande 0.1.0 (första release), daterad 2026-12-11.
+- **Resultat:** `scripts/release-check.sh --allow-dirty --update-reports` grön på utvecklingsmaskinen (Windows, Docker Desktop, ingen NVIDIA-GPU): git 0 s, compose 4 s, bygge och avbildskontroller 192 s, itest + itest-mock 122 s, e2e `cpu` 34 s (25/25, andra körningen 0, `--force` 14, invarianter), e2e `mock` 64 s (`ok`: 5 SVG, 23/25; `broken`: 5 `vector_failed`, 4 dokument `partial`, invarianter), svg-worker och GPU hoppade över. En andra körning med `--gpu` gav samma resultat (bygge 208 s, itest 89 s, e2e 32 s och 64 s) och steget h `skipped (no GPU)`. Inga fel i koden hittades av kontrollen; i skriptet rättades GPU-provet (se ovan) och att `--update-reports` lämnade gamla bilder kvar vid samma rapportnamn.
+
 Öppna frågor:
 
 - transformers-version i `vllm/vllm-openai:v0.35.0` (kräver ≥ 5.23.0 för Granite Docling V2); kontrolleras på GPU-maskin.
-- WP6, bara på GPU: `gpu_live_granite`, att `granite-vlm` startar med skriptet (500m och 2b, offline med låst revision), `--gpu-memory-utilization` för 500m och 2b tillsammans med `svg-worker`, att vLLM v0.35.0 godtar `mm_processor_kwargs.fine_route` från docling, VLM-tider per sida och svensk kvalitet på `skannat-avtal.pdf`.
+- WP6, bara på GPU (`scripts/release-check.sh --gpu`): `gpu_live_granite`, att `granite-vlm` startar med skriptet (500m och 2b, offline med låst revision), `--gpu-memory-utilization` för 500m och 2b tillsammans med `svg-worker`, att vLLM v0.35.0 godtar `mm_processor_kwargs.fine_route` från docling, VLM-tider per sida och svensk kvalitet på `skannat-avtal.pdf`.
 - Svensk kvalitet i Granite Docling V2 (svenska saknas i modellkortets språklista).
 - Om `ocr_lang = "swe+eng"` fungerar i docling-rs (bara `swe` är verifierat).
 - `py`-backenden är testad mot mock och compat-fixturen, inte mot en körande `docling-serve` (profilen `docling-py`); särskilt `ocr_lang` (Tesseract-kod `swe` mot BCP-47 `sv`) och VLM-preset behöver verifieras.
-- WP7, bara på GPU: att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
+- WP7, bara på GPU: `gpu_live_svg`, att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
 - WP8, bara på GPU: `evaluate` i profilen `gpu` med riktiga modeller (andel bildtext som `<text>` i Unlimited-SVG:s utdata, SVG-storlekar, VLM-tider per sida, 500M mot 2B), och manuella iakttagelser i rapporten. `resvg` renderar inte text i `FROM scratch` (inga typsnitt); vill man se texten i PNG:erna kan rapporten köras med `--no-convert` i en avbild med typsnitt.
 - Klassificeringens tröskelvärden (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) är kalibrerade på fyra syntetiska bilder; utvärderingen (WP8) ska pröva dem på verkliga foton, JPEG-diagram och skannade sidor.

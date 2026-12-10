@@ -7,6 +7,9 @@
 //! - `evaluate SRC DST`: kör `convert` per kombination av backend och modell, mäter och
 //!   skriver en rapport till `<state_dir>/reports/` ([`crate::evaluate`]). Slutkod 0 även
 //!   när frågor missar, 1 vid fatalt fel, 3 under `--fail-under`.
+//! - `check DST`: kontrollerar `DST`-invarianterna ([`crate::invariants::check`]) och
+//!   skriver brotten; slutkod 0 utan brott, 1 med brott. För drift och release-kontrollen
+//!   (avbilden saknar skal, så kontrollen måste vara ett underkommando).
 //! - `healthcheck`: läser och validerar konfigurationen och avslutar med kod 0 om den är
 //!   giltig, annars 1. Används som `healthcheck` i `compose.yaml`, eftersom
 //!   `FROM scratch`-avbilden saknar skal och curl.
@@ -115,6 +118,8 @@ pub enum Command {
     Convert(ConvertArgs),
     /// Kör utvärderingen och skriv rapport till /state/reports/.
     Evaluate(EvaluateArgs),
+    /// Kontrollera DST-invarianterna (kod 0 = inga brott, 1 = brott).
+    Check(CheckArgs),
     /// Kontrollera att konfigurationen går att läsa och är giltig (kod 0 = frisk).
     Healthcheck,
 }
@@ -198,6 +203,13 @@ pub struct ConvertArgs {
     pub overrides: OverrideArgs,
 }
 
+/// Argument till `check`.
+#[derive(Debug, Clone, Args)]
+pub struct CheckArgs {
+    /// Målträd att kontrollera (t.ex. /dst).
+    pub dst: PathBuf,
+}
+
 /// Argument till `evaluate`.
 #[derive(Debug, Clone, Args)]
 pub struct EvaluateArgs {
@@ -245,6 +257,10 @@ pub struct EvaluateArgs {
     #[arg(long, value_name = "TEXT")]
     pub note: Vec<String>,
 
+    /// Etikett i rapportens filnamn: eval-<datum>-<etikett>.md (bokstäver, siffror, . _ -).
+    #[arg(long, value_name = "LABEL", value_parser = parse_label)]
+    pub report_label: Option<String>,
+
     /// Avsluta med kod 3 om andelen frågor med rätt källa och läge är under värdet (0–1).
     #[arg(long, value_name = "RATIO", value_parser = parse_ratio)]
     pub fail_under: Option<f64>,
@@ -252,6 +268,39 @@ pub struct EvaluateArgs {
     /// Överstyrningar av konfigurationen.
     #[command(flatten)]
     pub overrides: OverrideArgs,
+}
+
+/// Tolkar en etikett för rapportens filnamn: 1–40 tecken ur `A-Za-z0-9._-`, inte
+/// inledande punkt.
+fn parse_label(s: &str) -> Result<String, String> {
+    let ok = !s.is_empty()
+        && s.len() <= 40
+        && !s.starts_with('.')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if ok {
+        Ok(s.to_owned())
+    } else {
+        Err(format!(
+            "invalid label {s:?}: use 1-40 characters from A-Z a-z 0-9 . _ -"
+        ))
+    }
+}
+
+/// Kör `check DST`: slutkod (0 utan brott, 1 med brott) och resultatet som JSON
+/// (`{"check":{"dst":…,"ok":…,"violations":[…]}}`).
+pub fn check_dst(dst: &std::path::Path) -> (u8, serde_json::Value) {
+    let violations = match crate::invariants::check(dst) {
+        Ok(()) => Vec::new(),
+        Err(v) => v,
+    };
+    let code = u8::from(!violations.is_empty());
+    let value = serde_json::json!({ "check": {
+        "dst": dst,
+        "ok": violations.is_empty(),
+        "violations": violations,
+    }});
+    (code, value)
 }
 
 /// Tolkar en andel mellan 0 och 1.
@@ -310,6 +359,25 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("ok");
             Ok(ExitCode::SUCCESS)
         }
+        Command::Check(args) => {
+            let (code, value) = check_dst(&args.dst);
+            match log_format {
+                LogFormat::Json => println!("{value}"),
+                LogFormat::Text => {
+                    let v = &value["check"]["violations"];
+                    for line in v.as_array().into_iter().flatten() {
+                        println!("violation: {}", line.as_str().unwrap_or_default());
+                    }
+                    if code == 0 {
+                        println!("ok: {} satisfies the DST invariants", args.dst.display());
+                    }
+                }
+            }
+            if code != 0 {
+                tracing::error!(dst = %args.dst.display(), "DST invariants violated");
+            }
+            Ok(ExitCode::from(code))
+        }
         Command::Convert(args) => {
             let config = load_config(config_path, &args.overrides.to_overrides())?;
             if args.force_svg && !config.svg.enabled {
@@ -355,6 +423,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 force_svg: args.force_svg,
                 prune: args.prune,
                 notes: args.note,
+                report_label: args.report_label,
             };
             let services = |c: &Config| default_services(c).map_err(|e| format!("{e:#}"));
             let eval = evaluate::run(&opts, &config, &services)?;
@@ -573,6 +642,45 @@ mod tests {
         let err = run(cli).unwrap_err();
         std::fs::remove_file(&path).unwrap();
         assert!(err.to_string().contains("not a directory"), "{err}");
+    }
+
+    #[test]
+    fn nfr03_check_subcommand() {
+        let cli = parse(&["check", "/dst"]).unwrap();
+        let Command::Check(a) = cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(a.dst, PathBuf::from("/dst"));
+        assert!(parse(&["check"]).is_err());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (code, value) = check_dst(tmp.path());
+        assert_eq!(code, 0, "{value}");
+        assert_eq!(value["check"]["ok"], true);
+        // En främmande fil i DST är ett brott.
+        std::fs::write(tmp.path().join("run.log"), "x").unwrap();
+        let (code, value) = check_dst(tmp.path());
+        assert_eq!(code, 1);
+        assert_eq!(value["check"]["ok"], false);
+        assert!(!value["check"]["violations"].as_array().unwrap().is_empty());
+        // Ett DST som inte finns är också ett fel.
+        let (code, _) = check_dst(&tmp.path().join("missing"));
+        assert_eq!(code, 1);
+    }
+
+    #[test]
+    fn fr21_report_label() {
+        let cli = parse(&["evaluate", "/s", "/d", "--report-label", "cpu"]).unwrap();
+        let Command::Evaluate(a) = cli.command else {
+            panic!("expected evaluate");
+        };
+        assert_eq!(a.report_label.as_deref(), Some("cpu"));
+        for bad in ["", "a/b", "..", ".x", "a b", "å"] {
+            assert!(
+                parse(&["evaluate", "/s", "/d", "--report-label", bad]).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,80 @@
+# Ändringslogg
+
+Alla märkbara ändringar i `docmirror` dokumenteras här. Formatet följer
+[Keep a Changelog](https://keepachangelog.com/sv/1.1.0/) och projektet använder
+[semantisk versionshantering](https://semver.org/lang/sv/). Formatet för källrad,
+lägesmarkörer, bildtextblock och `_index.jsonl` är ett publikt gränssnitt och versioneras
+separat med `schema` i `_meta`-posten.
+
+## [Ej släppt]
+
+## [0.1.0] - 2026-12-11
+
+Första versionen (PoC): ett skrivskyddat källträd speglas till Markdown med SVG-bilder och
+ett metadataindex, sökbart med `rg` utan vektordatabas. Verifierad på CPU och mot mockar;
+GPU-delarna (Granite Docling V2, Unlimited-SVG) är definierade men inte körda på GPU (se
+Kända begränsningar).
+
+### Tillagt
+
+- **Steg 0 (#1):** kartläggning av docling-rs-serve 2.100.1 (API, bilder, proveniens, OCR
+  på svenska) och modellservrarna; versionslåsning av vLLM, Granite Docling V2,
+  Unlimited-SVG, docling-serve och Rust-avbilden (`docs/steg0-*.md`); verkliga
+  Docling-svar som mockdata.
+- **WP1 (#2):** Cargo-workspace och CLI (`convert`, `healthcheck`), typad konfiguration
+  (`config.toml` = standardvärden), flerstegsbygge (`lint`, `test`, `runtime` som
+  `FROM scratch` med statisk musl-binär och användare 65532), `compose.yaml` med
+  profilerna `gpu`, `cpu`, `docling-py`, `fetch-models` och `dev`, pre-commit-hook och CI.
+- **WP2 (#3):** deterministisk syntetisk testkorpus (18 filer: PDF med textlager,
+  skannad PDF, DOCX, PPTX, XLSX, HTML, flersidig TIFF, foto, diagram, undantag, format
+  som inte stöds) och 25 sökfrågor med förväntad källa och läge.
+- **WP3 (#4):** sökvägar (NFC, kollisioner med `~<id>`-suffix, reserverade namn,
+  `source_url`), atomisk skrivning, slumpade 128-bitars id:n, `_index.jsonl`, journal
+  i `/state` och avstämning.
+- **WP4 (#5):** crawler (`exclude`, `.docmirror-ignore`, dolda filer och temporärfiler),
+  router, writer (frontmatter, källrad, `docmirror:loc`-markörer, bildtextblock),
+  inkrementell pipeline med `--force`, `--force-svg`, `--prune`, `--dry-run`, och
+  `invariants::check`.
+- **WP5 (#6):** Docling-klient för `rs` och `py` med omförsök, tidsgränser och
+  samtidighetsgräns; mappning av DoclingDocument med sid-, bild- och bladmarkörer;
+  flersidig TIFF delas per sida; textnormalisering (NFC, ligaturer, avstavning).
+- **WP6 (#7):** VLM-vägen med Granite Docling V2 (`--model 500m|2b`, modellkontroll mot
+  `/v1/models` före första skrivningen), omroutning av skannade PDF:er, `mock-openai`
+  och profilen `mock` för VLM- och SVG-vägen utan GPU.
+- **WP7 (#8):** bildklassificering (diagram/foto), förbehandling som Unlimited-SVG:s
+  referensklient, SVG-generering med validering, ett omförsök och reserv till
+  originalraster (`vector_failed`), deduplicering på `svg_params`, `<metadata>` med
+  asset-id, och `docker/svg-worker.Dockerfile` med processor-patchen verifierad vid build.
+- **WP8 (#9):** `docmirror evaluate` med rapport (genomströmning, statusfördelning,
+  SVG-statistik, bildtext som `<text>`, original bredvid renderad SVG), sök- och
+  spårbarhetstestet och `--fail-under`.
+- **WP9 (#10):**
+  - `scripts/release-check.sh`: git-kontroll, `compose config` för alla profiler,
+    `lint`/`test`/`runtime`/`mock-openai`-bygge med kontroll att runtime-avbilden saknar
+    skal, integrationstester, end-to-end i profilerna `cpu` och `mock` (`MOCK_SVG=ok` och
+    `broken`), valfritt `--with-svg-worker` och `--gpu`; sammanfattning i
+    `release-check-summary.md`.
+  - Release-agent `.claude/agents/release.md` (tagg och GitHub-release bara när allt är
+    grönt).
+  - `docmirror check DST`: kontrollerar `DST`-invarianterna (slutkod 1 vid brott), för
+    drift och release-kontrollen.
+  - `docmirror evaluate --report-label LABEL`: rapporten heter
+    `eval-<datum>-<etikett>.md`, så att rapporterna i `reports/` är oredigerad utdata.
+  - Fullständiga licenstexter för tredjepartscrates i runtime-avbilden
+    (`/licenses/THIRD-PARTY-LICENSES.txt`, cargo-about 0.9.3 med `about.toml`).
+  - Ignorerat GPU-test `gpu_live_svg` (riktig `svg-worker`).
+  - `README.md` och den här ändringsloggen.
+
+### Kända begränsningar
+
+- Ingen körning på NVIDIA-GPU ännu: `granite-vlm` (vLLM v0.35.0) och `svg-worker`
+  (vLLM v0.33.0 + patch) är definierade och byggda men bara verifierade mot mockar.
+  `gpu_live_granite`, `gpu_live_svg`, GPU-minnesfördelningen och utvärderingen med
+  riktiga modeller (500M mot 2B, SVG-kvalitet) är öppna.
+- Svensk kvalitet i Granite Docling V2 är okänd (svenska saknas i modellkortet).
+  Fristående bilder går därför alltid native med Tesseract `swe`.
+- `py`-backenden är testad mot mock, inte mot en körande `docling-serve`.
+- Klassificeringens tröskelvärden är kalibrerade på syntetiska bilder.
+
+[Ej släppt]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Mikael-Gustavsson/convert-on-save/releases/tag/v0.1.0

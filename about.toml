@@ -1,0 +1,29 @@
+# cargo-about (WP9): fullständiga licenstexter för tredjepartscrates i runtime-avbilden
+# (/licenses/THIRD-PARTY-LICENSES.txt). Genereras i steget `licenses` i
+# docker/docmirror.Dockerfile med mallen about.hbs. Bygget fallerar om en crate har en
+# licens som inte står i listan nedan: lägg då till den här efter granskning (och notera
+# beslutet i AGENTS.md), byt inte bort kontrollen.
+
+# Tillåtna licenser (SPDX), i ungefärlig fallande användning.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unlicense",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSL-1.0",
+]
+
+# Bara det som länkas in i den statiska binären.
+targets = ["x86_64-unknown-linux-musl"]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# Egna crates (publish = false) har LICENSE i /licenses/LICENSE.
+private = { ignore = true }
+# Inbyggda förtydliganden för crates med ovanlig licensfillayout.
+workarounds = ["ring", "rustls"]

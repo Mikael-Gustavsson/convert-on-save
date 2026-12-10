@@ -218,3 +218,50 @@ fn svg_mock_live() {
         }
     }
 }
+
+/// Riktig `svg-worker` (Unlimited-SVG på GPU, profilen `gpu`) för det fristående
+/// organisationsschemat (FR-09, FR-10). VLM behövs inte (en PNG går native). Körs på en
+/// GPU-maskin, t.ex. via `scripts/release-check.sh --gpu`:
+///
+/// ```sh
+/// docker compose --profile gpu up -d docling svg-worker
+/// docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+///   -e SVG_URL=http://svg-worker:8000/v1 itest \
+///   cargo test --locked --test svg_live -- --ignored gpu_live_svg --nocapture
+/// ```
+#[test]
+#[ignore = "requires an NVIDIA GPU: docling + svg-worker (profile gpu)"]
+fn gpu_live_svg() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    let source = "bilder/organisationsschema.png";
+    fs::create_dir_all(src.join("bilder")).unwrap();
+    fs::copy(fixtures().join("corpus").join(source), src.join(source)).unwrap();
+    let mut cfg = config(&tmp.path().join("state"));
+    cfg.vlm.enabled = false;
+
+    let first = run(&src, &dst, &cfg, false, false);
+    assert!(first.failed.is_empty(), "{:?}", first.failed);
+    if let Err(e) = invariants::check(&dst) {
+        panic!("invariants: {e:?}");
+    }
+    let index = Index::load(&dst).unwrap();
+    let a = first_asset(&index, source);
+    assert_eq!(a.kind, AssetKind::Diagram);
+    // Ett ogiltigt modellsvar (två försök) ger vector_failed; det räknas som fel här,
+    // eftersom diagrammet är enkelt. Tid och storlek rapporteras av evaluate.
+    assert_eq!(
+        (a.mode, a.status),
+        (AssetMode::Vector, AssetStatus::Ok),
+        "{a:?}"
+    );
+    let svg = fs::read_to_string(dst.join(&a.path)).unwrap();
+    assert!(
+        !svg.contains("VLM-MOCK-SVG"),
+        "mock answered instead of svg-worker"
+    );
+    assert!(svg.contains(&format!("\"asset\":\"{}\"", a.key)), "{svg}");
+    eprintln!("svg bytes: {}", svg.len());
+    assert_eq!(run(&src, &dst, &cfg, false, false).converted, 0);
+}

@@ -101,6 +101,8 @@ pub struct EvaluateOptions {
     pub prune: bool,
     /// Fria anteckningar i rapportens huvud (`--note`).
     pub notes: Vec<String>,
+    /// Etikett i rapportens filnamn (`--report-label`): `eval-<datum>-<etikett>.md`.
+    pub report_label: Option<String>,
 }
 
 /// En kombination av backend och modell.
@@ -306,11 +308,14 @@ pub struct Evaluation {
     pub report: Report,
 }
 
-/// Filnamnsstammen: `eval-<YYYY-MM-DD>`, eller `eval-<YYYY-MM-DD>-<HHMMSS>` om den
-/// redan finns i `dir`.
-pub fn report_stem(dir: &Path, timestamp: &str) -> String {
+/// Filnamnsstammen: `eval-<YYYY-MM-DD>` (med etikett `eval-<YYYY-MM-DD>-<etikett>`),
+/// eller samma stam följd av `-<HHMMSS>` om den redan finns i `dir`.
+pub fn report_stem(dir: &Path, timestamp: &str, label: Option<&str>) -> String {
     let date = timestamp.get(..10).unwrap_or(timestamp);
-    let stem = format!("eval-{date}");
+    let stem = match label {
+        Some(l) => format!("eval-{date}-{l}"),
+        None => format!("eval-{date}"),
+    };
     if !dir.join(format!("{stem}.md")).exists() && !dir.join(&stem).exists() {
         return stem;
     }
@@ -375,7 +380,11 @@ pub fn run(
     fs::create_dir_all(&opts.report_dir).map_err(io_err(&opts.report_dir))?;
 
     let generated_at = format_timestamp(SystemTime::now());
-    let stem = report_stem(&opts.report_dir, &generated_at);
+    let stem = report_stem(
+        &opts.report_dir,
+        &generated_at,
+        opts.report_label.as_deref(),
+    );
     let image_dir = opts.report_dir.join(&stem);
     let fonts = render::Fonts::system();
     let combos = combinations(opts, config);
@@ -606,8 +615,18 @@ mod tests {
     fn fr21_report_stem_gets_time_when_taken() {
         let tmp = tempfile::tempdir().unwrap();
         let ts = "2026-12-10T14:03:22Z";
-        assert_eq!(report_stem(tmp.path(), ts), "eval-2026-12-10");
+        assert_eq!(report_stem(tmp.path(), ts, None), "eval-2026-12-10");
         fs::write(tmp.path().join("eval-2026-12-10.md"), "x").unwrap();
-        assert_eq!(report_stem(tmp.path(), ts), "eval-2026-12-10-140322");
+        assert_eq!(report_stem(tmp.path(), ts, None), "eval-2026-12-10-140322");
+        // Etikett (--report-label): egen stam, samma regel vid krock.
+        assert_eq!(
+            report_stem(tmp.path(), ts, Some("cpu")),
+            "eval-2026-12-10-cpu"
+        );
+        fs::create_dir(tmp.path().join("eval-2026-12-10-cpu")).unwrap();
+        assert_eq!(
+            report_stem(tmp.path(), ts, Some("cpu")),
+            "eval-2026-12-10-cpu-140322"
+        );
     }
 }

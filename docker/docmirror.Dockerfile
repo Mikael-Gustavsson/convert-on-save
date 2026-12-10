@@ -8,6 +8,8 @@
 #   builder    statisk release-binär för x86_64-unknown-linux-musl
 #   lint       cargo fmt --check + cargo clippy -D warnings
 #   test       cargo test
+#   about-tool cargo-about (låst version) för licenstexterna
+#   licenses   THIRD-PARTY-LICENSES.txt med fullständiga licenstexter (about.toml, about.hbs)
 #   mock-openai  FROM scratch: OpenAI-kompatibel mock (granite-vlm/svg-worker) för profilen mock
 #   runtime    FROM scratch: bara binären, exempelkonfiguration och licenser (standard)
 #
@@ -21,6 +23,7 @@
 
 ARG RUST_IMAGE=rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 ARG CARGO_CHEF_VERSION=0.1.78
+ARG CARGO_ABOUT_VERSION=0.9.3
 ARG TARGET_TRIPLE=x86_64-unknown-linux-musl
 
 # ---------------------------------------------------------------------------
@@ -85,6 +88,24 @@ RUN --mount=type=cache,id=docmirror-cargo-registry,target=/usr/local/cargo/regis
  && cargo test --locked
 
 # ---------------------------------------------------------------------------
+# Fullständiga licenstexter för de crates som länkas in i den statiska binären (WP9).
+# cargo-about installeras i ett eget steg (cachas oberoende av egen kod); `--fail`
+# avbryter bygget om en licens saknas i about.toml:s `accepted` eller inte kan fastställas.
+FROM toolchain AS about-tool
+ARG CARGO_ABOUT_VERSION
+RUN --mount=type=cache,id=docmirror-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    cargo install cargo-about --version "${CARGO_ABOUT_VERSION}" --locked --features cli
+
+FROM about-tool AS licenses
+COPY . .
+RUN --mount=type=cache,id=docmirror-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    mkdir -p /out \
+ && cargo about generate --locked --fail --manifest-path crates/docmirror/Cargo.toml \
+      --output-file /out/THIRD-PARTY-LICENSES.txt about.hbs \
+ && grep -q 'Apache License' /out/THIRD-PARTY-LICENSES.txt \
+ && grep -q 'Permission is hereby granted' /out/THIRD-PARTY-LICENSES.txt
+
+# ---------------------------------------------------------------------------
 # Mock av granite-vlm/svg-worker (profilen mock, testerna): statisk binär i en tom
 # avbild. Står före runtime så att runtime förblir standardsteget.
 FROM deps AS mock-builder
@@ -112,6 +133,7 @@ COPY --from=builder /out/docmirror /docmirror
 COPY config.toml /config/config.toml
 COPY LICENSE /licenses/LICENSE
 COPY --from=builder /out/licenses/THIRD-PARTY-CRATES.txt /licenses/THIRD-PARTY-CRATES.txt
+COPY --from=licenses /out/THIRD-PARTY-LICENSES.txt /licenses/THIRD-PARTY-LICENSES.txt
 # Tom /state ägd av 65532: en ny namngiven volym ärver ägaren och blir skrivbar.
 COPY --from=builder --chown=65532:65532 /out/state /state
 USER 65532:65532
