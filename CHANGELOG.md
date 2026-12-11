@@ -8,6 +8,28 @@ separat med `schema` i `_meta`-posten.
 
 ## [Ej släppt]
 
+### Tillagt
+
+- **WP10 (#11):** Granite Docling V2 och Unlimited-SVG på CPU, i egna avbilder
+  `granite-cpu` och `svg-cpu` (python-slim, låsta CPU-hjul, användare 65532,
+  skrivskyddade, pytest i byggsteget `test`). Nya profiler: `cpu-vlm`, `cpu-svg`,
+  `cpu-vlm-vllm` (Granite i `vllm/vllm-openai-cpu`) och `remote` (fjärrmotorer över
+  nätverket `remote`). `mem_limit` per modelltjänst.
+- Fjärrmotorer: `vlm.api_key`/`svg.api_key` ur `DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`
+  (Bearer, loggas aldrig), `--vlm-url`, `--svg-url`, `--svg-timeout-secs`. https med
+  Mozillas rötter inbyggda (`webpki-roots`), `SSL_CERT_FILE` och `http.extra_ca_file`.
+- `scripts/release-check.sh --cpu-models`: profilen `cpu-vlm` med riktig Granite 500M på
+  CPU (frågor, VLM-väg med `page=1`/`page=2`, invarianter). Steg b validerar alla tio
+  profiler och två kombinationer.
+- Rapporten `reports/eval-2026-12-11-cpu-vlm.md`.
+
+### Rättat
+
+- En flersidig PDF på VLM-vägen fick bara en sidmarkör, eftersom docling-rs VLM-väg ger tom
+  proveniens. Nu konverteras den sida för sida (`pages=N-N`) och varje sida får
+  `page=N`. Misslyckas en sida blir dokumentet `partial`. `mock-openai` svarar med
+  `<location>`-markörer.
+
 ## [0.1.0] - 2026-12-11
 
 Första versionen (PoC): ett skrivskyddat källträd speglas till Markdown med SVG-bilder och

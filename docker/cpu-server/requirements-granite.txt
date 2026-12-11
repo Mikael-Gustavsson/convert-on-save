@@ -1,0 +1,9 @@
+# Granite Docling V2 på CPU (WP10). torch/torchvision installeras först från PyTorch:s
+# CPU-index (se granite-cpu.Dockerfile). Versionerna är de som mättes i
+# docs/steg0-cpu-runners.md bilaga A (granite-cpu-tf:local, pip freeze).
+transformers==5.23.0
+tokenizers==0.23.3
+huggingface_hub==2.7.0
+safetensors==0.8.0
+pillow==13.0.0
+numpy==2.5.4

@@ -12,7 +12,8 @@ Uppdraget: [specifikation.md](specifikation.md). Krav och arbetspaket: [docs/PRD
 Instruktioner för utvecklare och agenter: [AGENTS.md](AGENTS.md).
 
 > **Status:** PoC, version 0.1.0. Verifierad på CPU och mot mockar. Delarna som kräver
-> NVIDIA-GPU (Granite Docling V2 och Unlimited-SVG) är definierade men inte körda på GPU;
+> NVIDIA-GPU (Granite Docling V2 och Unlimited-SVG) är definierade men inte körda på GPU.
+> Båda modellerna är däremot körda på CPU (profilerna `cpu-vlm` och `cpu-svg`);
 > se [Kända begränsningar](#kända-begränsningar).
 
 ## Arkitektur
@@ -93,7 +94,7 @@ docker compose --profile cpu run --rm --no-deps docmirror-cpu check /dst   # inv
 |---|---|
 | `.env` (från `.env.example`, checkas aldrig in) | `SRC_PATH`, `DST_PATH`, `SOURCE_URL_BASE`, `GRANITE_MODEL=500m\|2b`, GPU-minnesandelar, `MOCK_SVG` |
 | [`config.toml`](config.toml) | Alla inställningar med kommentarer; filen är exakt standardvärdena. Monteras på `/config/config.toml` |
-| Miljö (`DOCMIRROR_*`) och flaggor | Överstyr filen: `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_VLM_MODEL`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL` |
+| Miljö (`DOCMIRROR_*`) och flaggor | Överstyr filen: `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_VLM_MODEL`, `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`; nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY` |
 
 **`SOURCE_URL_BASE`** är originalets adress *så som användaren når den*, inte containerns
 `/src`. Den blir bas för `source_url` i varje `.md`, t.ex. `file://filserver.example/projekt/`,
@@ -120,12 +121,54 @@ Svar från Docling begränsas av `docling.max_response_bytes` (256 MiB).
 | `cpu` | `docker compose --profile cpu run --rm docmirror-cpu convert /src /dst` | Bara `docling` på CPU; `--no-vlm` och `--no-svg` är implicita |
 | `mock` | `docker compose --profile mock run --rm docmirror-mock convert /src /dst` | VLM- och SVG-vägen mot mockar, utan GPU (för test, inte för produktion) |
 | `docling-py` | `docker compose --profile docling-py run --rm docmirror-py convert /src /dst` | Python-`docling-serve` i stället för Rust-porten (CPU) |
+| `cpu-vlm` | `docker compose --profile cpu-vlm run --rm docmirror-cpu-vlm convert /src /dst` | `docling` + `granite-cpu`: riktig Granite Docling V2 på CPU för skannade sidor, ingen SVG |
+| `cpu-svg` | `docker compose --profile cpu-svg run --rm docmirror-cpu-svg convert /src /dst` | `docling` + `svg-cpu`: Unlimited-SVG på CPU för diagram, ingen VLM (långsamt, se nedan) |
+| `cpu-vlm-vllm` | `docker compose --profile cpu-vlm-vllm run --rm docmirror-cpu-vlm convert /src /dst` | Som `cpu-vlm` men Granite i vLLM:s CPU-avbild (7–8 GiB RAM) |
+| `remote` | `docker compose --profile remote run --rm docmirror-remote convert /src /dst` | Granite och Unlimited-SVG på en annan maskin (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`, nycklar i `.env`) |
 | `fetch-models` | `docker compose --profile fetch-models run --rm fetch-models` | Laddar ner modellvikterna (en gång, kräver internet) |
 | `dev` | `docker compose --profile dev run --rm test` | Verktygskedjan i container: `fmt`, `lint`, `test`, `itest`, `fixtures` |
 
 Kombinera inte `gpu`/`cpu` med `docling-py`, och inte `gpu` med `mock` (samma
 nätverksnamn). `gpu` kräver NVIDIA Container Toolkit och att `fetch-models` har körts.
+Profilerna `cpu-vlm`, `cpu-svg` och `cpu-vlm-vllm` kräver också `fetch-models` men ingen
+GPU. `cpu-svg` kan kombineras med `cpu-vlm` (VLM och SVG på CPU):
+`docker compose --profile cpu-vlm --profile cpu-svg run --rm -e DOCMIRROR_NO_SVG=false docmirror-cpu-vlm convert /src /dst`.
+Alla giltiga kombinationer står i huvudet i [`compose.yaml`](compose.yaml).
 Vilka tjänster varje profil startar: [docs/diagrams/profiler.svg](docs/diagrams/profiler.svg).
+
+### Utan GPU: modellerna på CPU
+
+Granite Docling V2 och Unlimited-SVG körs på CPU i egna små avbilder (`granite-cpu`,
+`svg-cpu`: Python med låsta CPU-hjul, användare 65532, skrivskyddat filsystem, vikter
+från volymen `models`). Uppmätt med Docker Desktop (8 vCPU, 15 GiB, ingen GPU):
+
+| Vad | Tid | RAM |
+|---|---|---|
+| Granite 500M (`granite-cpu`), laddning | 8 s | 0,75 GiB |
+| Granite 500M, lätt sida (skannat avtal) | 13–17 s per sida | 0,75 GiB |
+| Granite 500M, tät sida | cirka 130 s | 0,75 GiB |
+| `skannat-avtal.pdf` (2 sidor), hela vägen genom docling | 33 s | |
+| Unlimited-SVG (`svg-cpu`), laddning | 43–46 s | topp cirka 13 GiB, sedan 2,3 GiB |
+| Unlimited-SVG, enkelt organisationsschema (640 token) | 100 s (6–7 token/s) | cirka 5 GiB |
+| Unlimited-SVG, komplext diagram (5–15k token) | 15–80 min | |
+
+Granite på CPU duger alltså för skannade dokument. SVG på CPU passar för få diagram och en
+nattkörning med lång tidsgräns (`CPU_SVG_TIMEOUT_SECS`, standard 7200 s). Rekommenderade
+tidsgränser: `DOCLING_VLM_TIMEOUT=600` för 500M och 1200 för 2B (`GRANITE_MODEL=2b`,
+`GRANITE_CPU_MEM_LIMIT=8g`). `GRANITE_IDLE_UNLOAD_SECS`/`SVG_IDLE_UNLOAD_SECS` släpper
+modellen ur minnet efter tomgång. Utvärdering: [reports/eval-2026-12-11-cpu-vlm.md](reports/eval-2026-12-11-cpu-vlm.md).
+
+### Fjärrmotorer
+
+Profilen `remote` skickar VLM- och SVG-anropen till en annan maskin (t.ex. en GPU-server
+med vLLM, eller `granite-cpu`/`svg-cpu` med `API_KEY`) bakom ett OpenAI-kompatibelt API.
+Sätt `REMOTE_VLM_URL`, `REMOTE_SVG_URL`, `REMOTE_VLM_API_KEY` och `REMOTE_SVG_API_KEY` i
+`.env`. Nycklarna skickas som `Authorization: Bearer`, läses bara ur miljön
+(`DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`) och loggas aldrig. `https://` fungerar
+direkt för certifikat från publika CA:er (Mozillas rötter är inbyggda). Har du en egen CA:
+montera PEM-filen och sätt `SSL_CERT_FILE` (eller `http.extra_ca_file` i `config.toml`).
+Bara `docmirror-remote` och `docling-remote` når nätverket `remote`. `backend` förblir
+internt.
 
 ## Drift: nattlig körning
 
@@ -290,8 +333,9 @@ docker compose --profile cpu run --rm \
   docmirror-cpu evaluate /src /dst --force --report-label cpu --fail-under 0.9
 ```
 
-Rapporter från release-kontrollen: [reports/](reports/) (profilen `cpu` och `mock`; de
-riktiga VLM- och SVG-måtten kräver GPU).
+Rapporter från release-kontrollen: [reports/](reports/) (profilerna `cpu` och `mock`, och
+riktig Granite 500M på CPU i `cpu-vlm`; SVG-måtten med riktig modell kräver GPU eller
+`cpu-svg`).
 
 ## Utveckling
 
@@ -315,7 +359,7 @@ Kodkonventioner, moduler och beslut: [AGENTS.md](AGENTS.md). Testkorpusen:
 ## Release
 
 ```sh
-scripts/release-check.sh            # [--allow-dirty] [--gpu] [--with-svg-worker] [--update-reports]
+scripts/release-check.sh            # [--allow-dirty] [--gpu] [--cpu-models] [--with-svg-worker] [--update-reports]
 ```
 
 Skriptet (bara docker, compose och git; Git Bash eller Linux) kör i ordning: ren
@@ -323,7 +367,8 @@ arbetskopia och incheckad `Cargo.lock`, `compose config` för alla profiler, byg
 `lint`, `test`, `runtime` och `mock-openai` med kontroll att runtime-avbilden saknar skal,
 integrationstesterna, end-to-end i profilen `cpu` (alla frågor träffar, andra körningen
 konverterar 0 filer, `--force`, invarianterna) och i profilen `mock` (`MOCK_SVG=ok` och
-`broken`), och valfritt svg-worker-bygget och GPU-testerna. Det stannar vid första fel
+`broken`), och valfritt svg-worker-bygget, GPU-testerna och (`--cpu-models`) profilen
+`cpu-vlm` med riktig Granite 500M på CPU. Det stannar vid första fel
 och skriver en sammanfattning till `<tmp>/release-check-summary.md`.
 
 Själva releasen görs av release-agenten [`.claude/agents/release.md`](.claude/agents/release.md):
@@ -337,7 +382,8 @@ en GitHub-release, och släpper aldrig om något är rött. Ändringar: [CHANGEL
   `gpu_live_svg` (`scripts/release-check.sh --gpu`), GPU-minnesfördelningen (0,30 + 0,55),
   att vLLM godtar `fine_route` och `top_k: 0`, tider per sida och per SVG, och
   utvärderingen med riktiga modeller (500M mot 2B, andel bildtext som `<text>`).
-- **Svenska i Granite Docling V2** är okänd (inte i modellkortet). Fristående bilder går
+- **Svenska i Granite Docling V2** är inte i modellkortet. 500M på CPU läste det skannade
+  avtalet i korpusen ordagrant (å, ä, ö), men mer är inte prövat. Fristående bilder går
   därför alltid native med Tesseract `swe`.
 - **`py`-backenden** är testad mot mock, inte mot en körande `docling-serve`.
 - **Bildklassificeringen** (diagram/foto) är kalibrerad på syntetiska bilder.

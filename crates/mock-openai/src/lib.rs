@@ -10,9 +10,11 @@
 //! | `GET /health` | 200 utan innehåll (som vLLM) |
 //! | `GET /healthz` | `{"status":"ok"}` |
 //!
-//! **Lägen** ([`Mode`]): `granite` svarar med ett DocLang-dokument (samma taggar som
-//! verifierades mot docling-rs i Steg 0, `tests/fixtures/probe-inputs/mockvlm.py`)
-//! med markören `VLM-MOCK`, så att det syns att VLM-vägen användes; `svg` svarar med en
+//! **Lägen** ([`Mode`]): `granite` svarar med ett DocLang-dokument i samma format som
+//! riktig Granite Docling V2 500M (`<heading>`, `<text>`, fyra `<location value="N"/>`
+//! per element och inga `<loc_N>`; `docs/steg0-cpu-runners.md` 2.2, WP10). docling-rs
+//! 2.100.1 ger då, som med den riktiga modellen, tom `prov`. Svaret har markören
+//! `VLM-MOCK`, så att det syns att VLM-vägen användes; `svg` svarar med en
 //! `<svg>…</svg>` enligt [`SvgBehavior`]. Ett anrop med ett annat `model` än det
 //! serverade ger 404 som i vLLM.
 //!
@@ -46,8 +48,9 @@ const STREAM_CHUNK_CHARS: usize = 256;
 /// Markören som granite-läget skriver i varje svar.
 pub const VLM_MARKER: &str = "VLM-MOCK";
 
-/// Standardsvar i granite-läget: DocLang med rubrik och stycke (svenska tecken).
-pub const DEFAULT_DOCLANG: &str = "<doclang><section_header_level_1><loc_50><loc_40><loc_450><loc_60>VLM-MOCK: sidan tolkad av Granite-mocken</section_header_level_1><text><loc_50><loc_80><loc_450><loc_120>VLM-MOCK Göteborgs hamn är Nordens största hamn, och avtalet gäller från den 1 januari 2025.</text></doclang>";
+/// Standardsvar i granite-läget: DocLang med rubrik och stycke (svenska tecken), i den
+/// riktiga modellens format (`<location value="N"/>`).
+pub const DEFAULT_DOCLANG: &str = "<doclang><heading><location value=\"50\"/><location value=\"40\"/><location value=\"450\"/><location value=\"60\"/>VLM-MOCK: sidan tolkad av Granite-mocken</heading><text><location value=\"50\"/><location value=\"80\"/><location value=\"450\"/><location value=\"120\"/>VLM-MOCK Göteborgs hamn är Nordens största hamn, och avtalet gäller från den 1 januari 2025.</text></doclang>";
 
 /// Giltig SVG i svg-läget.
 pub const OK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100"><rect x="10" y="10" width="80" height="40" fill="none" stroke="#000"/><line x1="90" y1="30" x2="120" y2="30" stroke="#000"/><rect x="120" y="10" width="70" height="40" fill="none" stroke="#000"/><text x="15" y="35" font-size="10">VLM-MOCK-SVG</text></svg>"##;

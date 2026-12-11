@@ -95,6 +95,11 @@ async fn granite_returns_doclang_with_marker_and_rejects_other_models() {
     let c = content(&body);
     assert!(c.starts_with("<doclang>") && c.ends_with("</doclang>"));
     assert!(c.contains(VLM_MARKER) && c.contains("Göteborgs"));
+    // WP10: samma format som riktig Granite Docling V2 (inga <loc_N>).
+    assert!(
+        c.contains("<location value=\"50\"/>") && !c.contains("<loc_"),
+        "{c}"
+    );
 
     let (st, _, body) = post(
         addr,

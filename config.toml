@@ -96,6 +96,9 @@ connect_timeout_secs = 10
 max_retries = 3
 backoff_initial_ms = 500
 backoff_max_ms = 30000
+# Extra CA-certifikat (PEM) för https:// mot tjänster med egen CA. Mozillas rötter är
+# inbyggda (webpki-roots), och SSL_CERT_FILE läses också om den är satt.
+# extra_ca_file = "/config/ca.pem"
 
 [docling]
 # "rs" = docling-rs-serve (standard), "py" = Python-docling-serve (profilen docling-py).
@@ -127,6 +130,9 @@ fine_route = true
 temperature = 0.0
 max_tokens = 8192
 url = "http://granite-vlm:8000/v1"
+# API-nyckel (Authorization: Bearer) för en fjärrmotor. Sätt den med
+# DOCMIRROR_VLM_API_KEY i stället för här; nyckeln loggas aldrig.
+# api_key = "…"
 timeout_secs = 600
 max_concurrency = 4
 # En PDF vars textlager har färre icke-blanka tecken per sida än så här räknas som
@@ -142,6 +148,8 @@ min_chars_per_page = 50
 # genereras SVG:erna om vid nästa konvertering (annars bara med --force-svg).
 enabled = true
 url = "http://svg-worker:8000/v1"
+# API-nyckel för en fjärrmotor: DOCMIRROR_SVG_API_KEY (loggas aldrig).
+# api_key = "…"
 model = "Unlimited-SVG"                # --served-model-name i svg-worker
 model_repo = "baidu/Unlimited-SVG"     # står i indexet som model = "<repo>@<revision>"
 model_revision = "b639846504cd82058351bd2db65da17c4a848b6c"
@@ -150,5 +158,5 @@ retry_temperature = 0.3    # det enda omförsöket; 0 skulle ge samma svar igen
 max_tokens = 30000
 max_svg_bytes = 1048576    # större SVG räknas som misslyckad -> originalraster
 # Svar från svg-worker får vara högst 8 MiB + max_svg_bytes (JSON-omslaget runt SVG:n).
-timeout_secs = 1800
+timeout_secs = 1800        # GPU; på CPU 3600–7200 (DOCMIRROR_SVG_TIMEOUT_SECS, profilen cpu-svg)
 max_concurrency = 1        # svg-worker körs med --max-num-seqs 1

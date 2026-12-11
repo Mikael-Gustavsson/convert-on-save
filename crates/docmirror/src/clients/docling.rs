@@ -33,6 +33,13 @@
 //! inte som stycken. **Flersidig TIFF:** Docling konverterar bara första sidan, så
 //! `docmirror` delar upp filen själv ([`crate::images::multipage`]), skickar varje sida
 //! som PNG och skriver `page=`-markör + ett bildblock (PNG för sidan) per sida.
+//!
+//! **Sidmarkörer på VLM-vägen (WP10):** riktig Granite-utdata (`<location value="N"/>`)
+//! ger tom `prov` i docling-rs 2.100.1, så sidan för en text går inte att läsa ur svaret.
+//! En PDF på VLM-vägen (`rs`) konverteras därför sida för sida med `pages=N-N` när
+//! sidantalet är känt (`ConvertOptions::page_count_hint`, från native-passet), och
+//! `docmirror` sätter `page=N` själv. Utan känt sidantal görs ett anrop; saknar svaret
+//! lägen och har flera sidor görs det om sida för sida, och en sida får `page=1`.
 
 pub mod mapper;
 pub mod schema;
@@ -92,6 +99,9 @@ pub struct ConvertRequest {
     pub picture_ocr: bool,
     /// Bildklassificering.
     pub picture_classification: bool,
+    /// Sidintervall `(första, sista)`, 1-baserat och inklusive (`pages=A-B`, bara `rs`).
+    /// Används på VLM-vägen för att konvertera sida för sida (WP10).
+    pub pages: Option<(u32, u32)>,
 }
 
 impl ConvertRequest {
@@ -106,6 +116,7 @@ impl ConvertRequest {
             ocr_lang: opts.ocr_lang.clone(),
             picture_ocr: opts.picture_ocr,
             picture_classification: opts.picture_classification,
+            pages: None,
         }
     }
 
@@ -278,6 +289,9 @@ impl DoclingClient {
                     .text("ocr_engine", req.ocr_engine.clone())
                     .text("ocr_lang", req.ocr_lang.clone())
                     .text("document_timeout", timeout.clone());
+                if let Some((first, last)) = req.pages {
+                    form = form.text("pages", format!("{first}-{last}"));
+                }
                 if req.vlm {
                     form = form.text("pipeline", "vlm");
                     if let Some(model) = &req.vlm_model {
@@ -449,7 +463,8 @@ pub struct VlmCheck {
 impl VlmCheck {
     /// Kontroll ur konfigurationen (`vlm.url`, `vlm.model`, `[http]`).
     pub fn from_config(config: &Config) -> Result<Self, HttpError> {
-        let http = HttpService::new("granite-vlm", &config.http, Duration::from_secs(10), 1)?;
+        let http = HttpService::new("granite-vlm", &config.http, Duration::from_secs(10), 1)?
+            .with_bearer(config.vlm.api_key.clone());
         Ok(Self::new(http, &config.vlm.url, config.vlm.model))
     }
 
@@ -527,7 +542,12 @@ impl DoclingConverter {
         opts: &ConvertOptions,
         bytes: Vec<u8>,
     ) -> Result<ConvertedDocument, ConvertError> {
-        let req = ConvertRequest::new(bytes, extension_for(&file.filetype), opts);
+        let bytes = bytes::Bytes::from(bytes);
+        let per_page = self.vlm_page_by_page(file, opts);
+        if per_page && let Some(pages) = opts.page_count_hint.filter(|n| *n > 1) {
+            return self.convert_vlm_pages(file, opts, bytes, pages).await;
+        }
+        let req = ConvertRequest::new(bytes.clone(), extension_for(&file.filetype), opts);
         let resp = match self.client.convert(&req).await {
             Ok(r) => r,
             Err(DoclingError::Unsupported(msg)) => {
@@ -538,7 +558,17 @@ impl DoclingConverter {
             }
             Err(e) => return Err(ConvertError::Failed(failure_reason(&e))),
         };
-        let mapped = mapper::map_document(&resp.document, &file.filetype, &self.map);
+        let mut mapped = mapper::map_document(&resp.document, &file.filetype, &self.map);
+        if per_page && !mapped.blocks.iter().any(|b| matches!(b, Block::Loc(_))) {
+            // Ingen sidproveniens i VLM-svaret (riktig Granite, docling-rs 2.100.1).
+            match mapped.counts.pages {
+                Some(n) if n > 1 => return self.convert_vlm_pages(file, opts, bytes, n).await,
+                _ if !mapped.blocks.is_empty() => {
+                    mapped.blocks.insert(0, Block::Loc(Location::Page(1)));
+                }
+                _ => {}
+            }
+        }
         Ok(ConvertedDocument {
             filetype: file.filetype.clone(),
             route: opts.route,
@@ -555,6 +585,120 @@ impl DoclingConverter {
             versions: self.versions(&resp.document, opts),
             ocr_pages: mapped.ocr_pages,
         })
+    }
+
+    /// Om VLM-vägen ska sätta sidmarkörer själv: PDF på VLM-vägen med backend `rs`
+    /// (`pages=A-B`; WP10). docling-rs 2.100.1 ger tom `prov` för riktig Granite-utdata
+    /// (`<location value="N"/>`), så sidan går inte att läsa ur svaret.
+    fn vlm_page_by_page(&self, file: &SourceFile, opts: &ConvertOptions) -> bool {
+        opts.route == Route::Vlm
+            && self.client.backend() == DoclingBackend::Rs
+            && file.filetype == "pdf"
+    }
+
+    /// VLM-vägen sida för sida (WP10): ett anrop per sida med `pages=N-N`, samtidigt upp
+    /// till `docling.max_concurrency`, och `page=N` före varje sidas block. Lägen i
+    /// svaren används inte (de saknas eller gäller hela anropet).
+    ///
+    /// Fel: ett transportfel på någon sida ger `Unavailable` för hela dokumentet (det
+    /// försöks igen nästa körning). Misslyckas alla sidor av andra skäl blir resultatet
+    /// som för ett enda anrop (`unsupported` eller `failed`); misslyckas några blir
+    /// dokumentet `partial` med sidorna i orsaken.
+    async fn convert_vlm_pages(
+        &self,
+        file: &SourceFile,
+        opts: &ConvertOptions,
+        bytes: bytes::Bytes,
+        pages: u32,
+    ) -> Result<ConvertedDocument, ConvertError> {
+        tracing::debug!(
+            source_path = file.source_path,
+            pages,
+            "VLM route: converting page by page"
+        );
+        let mut tasks = tokio::task::JoinSet::new();
+        for page in 1..=pages {
+            let client = self.client.clone();
+            let mut req = ConvertRequest::new(bytes.clone(), extension_for(&file.filetype), opts);
+            req.pages = Some((page, page));
+            tasks.spawn(async move { (page, client.convert(&req).await) });
+        }
+        let mut results = Vec::with_capacity(pages as usize);
+        while let Some(joined) = tasks.join_next().await {
+            results.push(
+                joined
+                    .map_err(|e| ConvertError::Failed(format!("internt fel i VLM-anrop: {e}")))?,
+            );
+        }
+        results.sort_by_key(|(page, _)| *page);
+
+        let mut doc = ConvertedDocument::empty(&file.filetype, opts.route, DocStatus::Ok, None);
+        doc.backend = self.client.backend_name().to_owned();
+        doc.counts = Counts {
+            pages: Some(pages),
+            ..Counts::default()
+        };
+        let mut problems: Vec<String> = Vec::new();
+        let mut unsupported: Option<String> = None;
+        let mut unsupported_pages = 0u32;
+        let mut converted = 0u32;
+        for (page, result) in results {
+            let resp = match result {
+                Ok(resp) => resp,
+                Err(e @ (DoclingError::Http(_) | DoclingError::Unavailable(_))) => {
+                    return Err(ConvertError::Unavailable(format!(
+                        "sida {page}: {}",
+                        failure_reason(&e)
+                    )));
+                }
+                Err(DoclingError::Unsupported(msg)) => {
+                    problems.push(format!("sida {page}: {msg}"));
+                    unsupported.get_or_insert(msg);
+                    unsupported_pages += 1;
+                    continue;
+                }
+                Err(e) => {
+                    problems.push(format!("sida {page}: {}", failure_reason(&e)));
+                    continue;
+                }
+            };
+            converted += 1;
+            if let Some(why) = resp.partial {
+                problems.push(format!("sida {page}: {why}"));
+            }
+            if doc.versions.is_empty() {
+                doc.versions = self.versions(&resp.document, opts);
+            }
+            let mapped = mapper::map_document(&resp.document, &file.filetype, &self.map);
+            if doc.title.is_none() {
+                doc.title = mapped.title;
+            }
+            let mut blocks = mapped
+                .blocks
+                .into_iter()
+                .filter(|b| !matches!(b, Block::Loc(_)))
+                .peekable();
+            if blocks.peek().is_some() {
+                doc.blocks.push(Block::Loc(Location::Page(page)));
+                doc.blocks.extend(blocks);
+            }
+        }
+        if converted == 0 {
+            if unsupported_pages == pages
+                && let Some(msg) = unsupported
+            {
+                return Ok(self.unsupported(file, &msg));
+            }
+            return Err(ConvertError::Failed(problems.join("; ")));
+        }
+        if !problems.is_empty() {
+            doc.status = DocStatus::Partial;
+            doc.status_reason = Some(format!(
+                "VLM-vägen gav inte alla sidor: {}",
+                problems.join("; ")
+            ));
+        }
+        Ok(doc)
     }
 
     fn unsupported(&self, file: &SourceFile, msg: &str) -> ConvertedDocument {

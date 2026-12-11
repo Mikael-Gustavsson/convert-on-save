@@ -14,11 +14,16 @@
 //! backoff, så att andra anrop kan använda tjänsten medan ett väntar.
 //!
 //! **TLS:** bara rustls med `ring` (ingen OpenSSL, ingen aws-lc), så att binären kan
-//! byggas statiskt för musl. `FROM scratch`-avbilden saknar CA-certifikat; då byggs
-//! klienten med en tom rotlista (vanlig `http://` fungerar, `https://` kräver att
-//! certifikat monteras och `SSL_CERT_FILE` sätts). Tjänsterna nås normalt över det
-//! interna `backend`-nätverket med `http://`.
+//! byggas statiskt för musl. `FROM scratch`-avbilden saknar CA-certifikat, så Mozillas
+//! rötter är inbyggda (`webpki-roots`); egen CA läggs till med `SSL_CERT_FILE` eller
+//! `http.extra_ca_file` (WP10). Tjänsterna i compose nås normalt över det
+//! interna `backend`-nätverket med `http://`; fjärrmotorer med `https://`.
+//!
+//! **API-nyckel:** en tjänst kan ha en nyckel ([`HttpService::with_bearer`]) som skickas
+//! som `Authorization: Bearer` i varje anrop (reqwest märker huvudet som känsligt).
+//! Nyckeln loggas aldrig.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +31,7 @@ use reqwest::{RequestBuilder, Response, StatusCode};
 use thiserror::Error;
 use tokio::sync::Semaphore;
 
-use crate::config::HttpConfig;
+use crate::config::{HttpConfig, Secret};
 
 /// Fel från HTTP-lagret.
 #[derive(Debug, Error)]
@@ -111,35 +116,67 @@ pub struct HttpService {
     retry: RetryPolicy,
     timeout: Duration,
     permits: Arc<Semaphore>,
+    bearer: Option<Secret>,
 }
 
-/// Bygger en reqwest-klient med rustls (ring). Saknas systemets CA-certifikat (som i
-/// `FROM scratch`) byggs den med en tom rotlista.
-pub fn build_client(connect_timeout: Duration) -> Result<reqwest::Client, HttpError> {
+/// Bygger en reqwest-klient med rustls (ring). Rötterna är Mozillas (`webpki-roots`,
+/// inbyggda i binären så att `https://` fungerar i `FROM scratch`), plus certifikaten i
+/// `SSL_CERT_FILE` (om satt) och `extra_ca` (`http.extra_ca_file`), båda PEM (WP10).
+pub fn build_client(
+    connect_timeout: Duration,
+    extra_ca: Option<&Path>,
+) -> Result<reqwest::Client, HttpError> {
     // Processens standardleverantör för rustls; ett andra anrop ger Err och ignoreras.
     let _ = ring_provider().install_default();
-    let base = || {
-        reqwest::Client::builder()
-            .connect_timeout(connect_timeout)
-            .pool_idle_timeout(Duration::from_secs(30))
-            .user_agent(concat!("docmirror/", env!("CARGO_PKG_VERSION")))
-    };
-    match base().build() {
-        Ok(c) => Ok(c),
-        Err(e) => {
-            tracing::debug!(error = %e, "no system CA certificates; building HTTP client without TLS roots");
-            let provider = Arc::new(ring_provider());
-            let tls = rustls::ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .map_err(|e| HttpError::Build(e.to_string()))?
-                .with_root_certificates(rustls::RootCertStore::empty())
-                .with_no_client_auth();
-            base()
-                .tls_backend_preconfigured(tls)
-                .build()
-                .map_err(|e| HttpError::Build(e.to_string()))
-        }
+    let roots = root_store(extra_ca)?;
+    let provider = Arc::new(ring_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| HttpError::Build(e.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .pool_idle_timeout(Duration::from_secs(30))
+        .user_agent(concat!("docmirror/", env!("CARGO_PKG_VERSION")))
+        .tls_backend_preconfigured(tls)
+        .build()
+        .map_err(|e| HttpError::Build(e.to_string()))
+}
+
+/// Rotcertifikaten: Mozillas, `SSL_CERT_FILE` och `extra_ca`. En angiven fil som inte
+/// går att läsa eller saknar certifikat är ett fel (hellre än tyst misslyckad TLS).
+pub fn root_store(extra_ca: Option<&Path>) -> Result<rustls::RootCertStore, HttpError> {
+    let mut store = rustls::RootCertStore::empty();
+    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    if let Some(file) = std::env::var_os("SSL_CERT_FILE").filter(|f| !f.is_empty()) {
+        add_pem_file(&mut store, Path::new(&file), "SSL_CERT_FILE")?;
     }
+    if let Some(file) = extra_ca {
+        add_pem_file(&mut store, file, "http.extra_ca_file")?;
+    }
+    Ok(store)
+}
+
+fn add_pem_file(
+    store: &mut rustls::RootCertStore,
+    file: &Path,
+    origin: &str,
+) -> Result<usize, HttpError> {
+    use rustls::pki_types::CertificateDer;
+    use rustls::pki_types::pem::PemObject;
+    let err = |m: String| HttpError::Build(format!("{origin} {}: {m}", file.display()));
+    let mut added = 0;
+    for cert in CertificateDer::pem_file_iter(file).map_err(|e| err(e.to_string()))? {
+        let cert = cert.map_err(|e| err(e.to_string()))?;
+        store.add(cert).map_err(|e| err(e.to_string()))?;
+        added += 1;
+    }
+    if added == 0 {
+        return Err(err("no PEM certificates found".to_owned()));
+    }
+    tracing::debug!(origin, file = %file.display(), added, "extra CA certificates loaded");
+    Ok(added)
 }
 
 /// rustls med `ring`. Funktionen är markerad som föråldrad (saknar post-kvant-
@@ -158,14 +195,32 @@ impl HttpService {
         timeout: Duration,
         max_concurrency: usize,
     ) -> Result<Self, HttpError> {
-        let client = build_client(Duration::from_secs(http.connect_timeout_secs))?;
+        let client = build_client(
+            Duration::from_secs(http.connect_timeout_secs),
+            http.extra_ca_file.as_deref(),
+        )?;
         Ok(Self {
             name: name.to_owned(),
             client,
             retry: RetryPolicy::from_config(http),
             timeout,
             permits: Arc::new(Semaphore::new(max_concurrency.max(1))),
+            bearer: None,
         })
+    }
+
+    /// Skickar `Authorization: Bearer <nyckel>` i varje anrop (WP10). `None` ändrar
+    /// ingenting.
+    pub fn with_bearer(mut self, key: Option<Secret>) -> Self {
+        if key.is_some() {
+            self.bearer = key;
+        }
+        self
+    }
+
+    /// Om tjänsten skickar en API-nyckel.
+    pub fn has_bearer(&self) -> bool {
+        self.bearer.is_some()
     }
 
     /// Tjänstens namn.
@@ -214,7 +269,11 @@ impl HttpService {
                         service: self.name.clone(),
                         message: e.to_string(),
                     })?;
-                build(&self.client).timeout(self.timeout).send().await
+                let mut request = build(&self.client).timeout(self.timeout);
+                if let Some(key) = &self.bearer {
+                    request = request.bearer_auth(key.expose());
+                }
+                request.send().await
             };
             let (retry_after, why) = match result {
                 Ok(resp) if is_retryable_status(resp.status()) && attempt < retry.max_retries => {
@@ -374,6 +433,12 @@ mod tests {
 
     #[test]
     fn nfr06_client_builds_without_system_certificates() {
-        assert!(build_client(Duration::from_secs(1)).is_ok());
+        assert!(build_client(Duration::from_secs(1), None).is_ok());
+        assert!(
+            root_store(None).unwrap().len() > 100,
+            "Mozilla roots are built in"
+        );
+        let missing = Path::new("/nonexistent/ca.pem");
+        assert!(build_client(Duration::from_secs(1), Some(missing)).is_err());
     }
 }

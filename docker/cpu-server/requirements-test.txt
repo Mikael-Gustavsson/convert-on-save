@@ -1,0 +1,2 @@
+# Bara i byggsteget test (--target test).
+pytest==8.4.2

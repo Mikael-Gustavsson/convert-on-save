@@ -87,6 +87,10 @@ pub struct ConvertOptions {
     pub picture_ocr: bool,
     /// Begär bildklassificering.
     pub picture_classification: bool,
+    /// Antal sidor enligt ett tidigare pass (native-resultatet före omroutning till VLM),
+    /// om det är känt. VLM-vägen i Docling använder det för att konvertera sida för sida
+    /// och sätta sidmarkörer själv (WP10, se `clients::docling`).
+    pub page_count_hint: Option<u32>,
 }
 
 impl ConvertOptions {
@@ -101,6 +105,7 @@ impl ConvertOptions {
             ocr_lang: config.docling.ocr_lang.clone(),
             picture_ocr: config.docling.picture_ocr,
             picture_classification: config.docling.picture_classification,
+            page_count_hint: None,
         }
     }
 }

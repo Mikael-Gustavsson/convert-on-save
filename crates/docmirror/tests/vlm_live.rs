@@ -8,8 +8,9 @@
 //!   docker compose --profile mock down
 //!   ```
 //!
-//! - `gpu_live_granite`: riktig `docling-rs-serve` → riktig `granite-vlm` (vLLM, Granite
-//!   Docling V2). Kräver en NVIDIA-GPU och nedladdade vikter (`fetch-models`):
+//! - `gpu_live_granite`/`cpu_live_granite`: riktig `docling-rs-serve` → riktig Granite
+//!   (vLLM på GPU, eller `granite-cpu` i profilen `cpu-vlm`; WP10). GPU-varianten
+//!   kräver en NVIDIA-GPU och nedladdade vikter (`fetch-models`):
 //!
 //!   ```sh
 //!   docker compose --profile gpu up -d docling granite-vlm
@@ -146,11 +147,35 @@ fn vlm_mock_live() {
         "{md}"
     );
     assert!(md.contains("status: \"ok\""), "{md}");
+    // WP10: mocken svarar som riktig Granite (tom prov), sidmarkörerna kommer från
+    // konverteringen sida för sida.
+    assert!(md.contains("<!-- docmirror:loc page=1 -->"), "{md}");
+    assert!(md.contains("<!-- docmirror:loc page=2 -->"), "{md}");
 }
 
 #[test]
 #[ignore = "requires an NVIDIA GPU: docling + granite-vlm (profile gpu)"]
 fn gpu_live_granite() {
+    real_granite();
+}
+
+/// Samma kontroll mot Granite på CPU (profilen `cpu-vlm`, WP10):
+///
+/// ```sh
+/// docker compose --profile cpu-vlm up -d docling granite-cpu
+/// docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+///   -e VLM_URL=http://granite-vlm:8000/v1 itest \
+///   cargo test --locked --test vlm_live -- --ignored cpu_live_granite --nocapture
+/// ```
+#[test]
+#[ignore = "requires the cpu-vlm profile: docling + granite-cpu (slow, ~1 min)"]
+fn cpu_live_granite() {
+    real_granite();
+}
+
+/// Riktig Granite Docling V2: text från båda sidorna, `page=1`/`page=2` (WP10) och
+/// svenska tecken.
+fn real_granite() {
     let env = scanned_env();
     let md = convert_scanned(&env, model_from_env());
     assert!(
@@ -163,5 +188,13 @@ fn gpu_live_granite() {
     for word in ["Storgatan", "18 400", "Sundsvall"] {
         assert!(md.contains(word), "{word} missing:\n{md}");
     }
-    assert!(md.contains("<!-- docmirror:loc page=2 -->"), "{md}");
+    let p1 = md
+        .find("<!-- docmirror:loc page=1 -->")
+        .expect("page=1 marker");
+    let p2 = md
+        .find("<!-- docmirror:loc page=2 -->")
+        .expect("page=2 marker");
+    let storgatan = md.find("Storgatan").unwrap_or(0);
+    let sundsvall = md.find("Sundsvall").unwrap_or(0);
+    assert!(p1 < storgatan && storgatan < p2 && p2 < sundsvall, "{md}");
 }

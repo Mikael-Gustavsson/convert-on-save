@@ -16,6 +16,7 @@ en röd GPU-etikett betyder att tjänsten kräver NVIDIA-GPU.
 - [docling](#docling)
 - [granite-vlm](#granite-vlm)
 - [svg-worker](#svg-worker)
+- [Modellerna på CPU och fjärrmotorer](#modellerna-på-cpu-och-fjärrmotorer)
 - [Utdatakontraktet](#utdatakontraktet)
 - [Bygge, test och release](#bygge-test-och-release)
 - [Compose-profiler](#compose-profiler)
@@ -163,6 +164,40 @@ det igen sparas originalrastret med status `vector_failed` och dokumentet blir `
 
 Mer: [steg0-modeller.md avsnitt 1](steg0-modeller.md),
 [specifikation.md, Bilder](../specifikation.md#bilder-svg-eller-originalraster).
+
+
+## Modellerna på CPU och fjärrmotorer
+
+Utan GPU ersätts `granite-vlm` och `svg-worker` av egna CPU-tjänster med samma
+nätverksnamn, så att `docling` och `docmirror` inte märker skillnad:
+
+| Tjänst (profil) | Nås som | Avbild | Modell | Uppmätt (8 vCPU) |
+|---|---|---|---|---|
+| `granite-cpu` (`cpu-vlm`) | `granite-vlm` | Egen, [`docker/granite-cpu.Dockerfile`](../docker/granite-cpu.Dockerfile): `python:3.12-slim`, torch 2.14.0+cpu, transformers 5.23.0 | Granite Docling V2 500M/2B, bf16 | 13–17 s per lätt sida, 0,75 GiB |
+| `granite-cpu-vllm` (`cpu-vlm-vllm`) | `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64` (`--model-impl transformers --enforce-eager`) | samma | 7–8 GiB RAM |
+| `svg-cpu` (`cpu-svg`) | `svg-worker` | Egen, [`docker/svg-cpu.Dockerfile`](../docker/svg-cpu.Dockerfile): torch 2.6.0+cpu, transformers 4.46.3 | Unlimited-SVG, bf16, 2048 × 2048 utan beskärning | 6–7 token/s, cirka 100 s för ett enkelt diagram; topp 13 GiB vid laddning |
+
+De egna avbilderna delar en liten HTTP-server i standardbiblioteket
+([`docker/cpu-server/openai_compat.py`](../docker/cpu-server/openai_compat.py)):
+`GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, ett anrop i taget, valfri
+`API_KEY` (Bearer) och `MODEL_IDLE_UNLOAD_SECS` som släpper modellen efter tomgång. De kör
+som 65532 med skrivskyddat rotfilsystem och läser vikterna skrivskyddat ur volymen `models`
+(offline). pytest körs i byggsteget `test`. Unlimited-SVG:s modellkod anropar `.cuda()`;
+servern gör anropet till identitet i processen, utan att ändra några paket.
+
+**Sidmarkörer på VLM-vägen:** docling-rs VLM-väg ger ingen proveniens. docmirror skickar
+därför en flersidig PDF en sida i taget (`pages=N-N`) och sätter `page=N` själv, oavsett
+om modellen körs på GPU, CPU eller en fjärrmaskin.
+
+**Fjärrmotorer (profilen `remote`):** `docmirror-remote` och `docling-remote` når en
+annan maskin över nätverket `remote` (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`). API-nycklarna
+kommer bara ur miljön och skickas som Bearer. TLS använder rustls med Mozillas inbyggda
+rötter, plus `SSL_CERT_FILE` eller `http.extra_ca_file` för en egen CA. `backend` förblir
+internt.
+
+Mer: [steg0-cpu-runners.md](steg0-cpu-runners.md),
+[AGENTS.md, Beslut WP10](../AGENTS.md#beslut-wp10-2026-12-11),
+[README, Utan GPU](../README.md#utan-gpu-modellerna-på-cpu).
 
 ## Utdatakontraktet
 

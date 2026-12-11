@@ -92,7 +92,8 @@ impl SvgClient {
             &config.http,
             Duration::from_secs(config.svg.timeout_secs),
             config.svg.max_concurrency,
-        )?;
+        )?
+        .with_bearer(config.svg.api_key.clone());
         Ok(Self::new(http, &config.svg.url, &config.svg.model)
             .with_max_response_bytes(RESPONSE_OVERHEAD_BYTES + config.svg.max_svg_bytes))
     }

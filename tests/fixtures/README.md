@@ -8,6 +8,7 @@ All testdata är **syntetisk**. Personnamn, företag och adresser är påhittade
 | `questions.jsonl` | 25 sökfrågor mot korpusen (sök- och spårbarhetstestet i `docmirror evaluate`). Genereras av samma skript. |
 | `docling-responses/` | Råsvar från `docling-rs-serve` (Steg 0) som mockdata. Rör inte. |
 | `docling-responses/corpus/` | Råsvar från `docling-rs-serve` för filer i `corpus/` (WP2, se nedan). |
+| `docling-responses/vlm-granite-500m-*.json` | Råsvar från `docling-rs-serve` 2.100.1 med `pipeline=vlm` mot riktig Granite Docling V2 500M på CPU (WP10, `skannat-avtal.pdf`): hela dokumentet (`scanned`) och `pages=1-1`/`pages=2-2` (`page1`, `page2`). Alla `prov` är tomma (modellen skriver `<location value="N"/>`); `pages` har sidnumret. Regressionstestet `wp10_vlm_page_markers`. |
 | `probe-inputs/` | Indata och skript från Steg 0 (`gen.py`, `gen2.py`, `mockvlm.py`). Rör inte. |
 
 ## Generera om korpusen

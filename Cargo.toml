@@ -30,6 +30,9 @@ tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-t
 # HTTP-klient (WP5): bara rustls med ring (ingen OpenSSL, ingen aws-lc), multipart.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "multipart"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Mozillas rotcertifikat inbyggda i binären (WP10): https:// mot fjärrmotorer fungerar i
+# FROM scratch utan monterad CA-bundle. Licens CDLA-Permissive-2.0 (about.toml).
+webpki-roots = "1"
 # Uppdelning av flersidig TIFF (WP5): rena Rust-avkodare, bara de komprimeringar som behövs.
 tiff = { version = "0.11", default-features = false, features = ["fax", "lzw", "deflate"] }
 png = "0.18"
@@ -46,6 +49,9 @@ quick-xml = "0.42"
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 # Bara i tester: HTTP-mock för Docling.
 wiremock = "0.6"
+# Bara i tester: självsignerade certifikat och en TLS-server för https-testet (WP10).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # Glob-mönster för exclude och temp-filer.
 globset = { version = "0.4", default-features = false }
 # Bara i tester: tolkning av frontmatter.

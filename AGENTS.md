@@ -19,10 +19,14 @@ Instruktioner för agenter och utvecklare. Underlag: `specifikation.md` (uppdrag
 | `svg-worker` | Unlimited-SVG bakom OpenAI-kompatibelt API | Egen, `docker/svg-worker.Dockerfile` på `vllm/vllm-openai:v0.33.0@sha256:d825baf9…` + processor-patch vid build | Ja |
 | `fetch-models` | Engångsjobb: laddar ner låsta modellrevisioner till volymen `models` | `vllm/vllm-openai:v0.35.0` | Nej |
 | `mock-granite`, `mock-svg` | Profilen `mock`: OpenAI-kompatibla mockar av `granite-vlm`/`svg-worker` (nätverksalias med samma namn) | Egen, `crates/mock-openai`, `FROM scratch` (steget `mock-openai` i `docker/docmirror.Dockerfile`, 1,3 MB) | Nej |
+| `granite-cpu` | Profilen `cpu-vlm`: Granite Docling V2 på CPU (transformers 5.23.0), nätverksalias `granite-vlm` | Egen, `docker/granite-cpu.Dockerfile` på `python:3.12-slim@sha256:5b5fe805…`, `USER 65532:65532`, skrivskyddad | Nej |
+| `granite-cpu-vllm` | Profilen `cpu-vlm-vllm`: Granite i vLLM:s CPU-avbild, alias `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea…` | Nej |
+| `svg-cpu` | Profilen `cpu-svg`: Unlimited-SVG på CPU (transformers 4.46.3), alias `svg-worker` | Egen, `docker/svg-cpu.Dockerfile` (som `granite-cpu`) | Nej |
+| `docmirror-cpu-vlm`, `docmirror-cpu-svg`, `docmirror-remote`, `docling-remote` | docmirror och docling för profilerna `cpu-vlm`/`cpu-vlm-vllm`, `cpu-svg` och `remote` (WP10) | Som `docmirror` respektive `docling` | Nej |
 
 `GRANITE_MODEL=500m|2b` (standard `500m`) styr `granite-vlm` (repo, låst revision, flaggor i ett startskript), `docling` (`DOCLING_RS_VLM_MODEL`, fin väg) och `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
 
-Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` används bara av `fetch-models`. Volymer: `models` (vikter, delas av GPU-tjänsterna, som körs med `HF_HUB_OFFLINE=1`), `state` (journal, loggar, rapporter, cache), samt bind-monteringar `/src:ro` och `/dst`.
+Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` används bara av `fetch-models` och `remote` bara av `docmirror-remote`/`docling-remote` (profilen `remote`). Volymer: `models` (vikter, delas av GPU-tjänsterna, som körs med `HF_HUB_OFFLINE=1`), `state` (journal, loggar, rapporter, cache), samt bind-monteringar `/src:ro` och `/dst`.
 
 **Varför `docmirror` bara pratar HTTP och är `FROM scratch`:** all ML (Docling, ONNX, vLLM) ligger i egna containrar bakom HTTP. `docmirror` länkar därför inte in någon ML-runtime eller C-bibliotek och kan byggas som en statisk binär utan skal, pakethanterare eller libc i avbilden. Det ger en liten avbild med minimal attackyta, utbytbara backends (`docling.backend = "rs" | "py"`) och mockbara gränssnitt i testerna. Konsekvens: hälsokontrollen är ett eget underkommando, `docmirror healthcheck`, eftersom avbilden saknar curl.
 
@@ -208,13 +212,13 @@ docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:50
 Release-kontroll (PRD avsnitt 10; release-agenten `.claude/agents/release.md` kör den före tagg och GitHub-release):
 
 ```sh
-scripts/release-check.sh [--allow-dirty] [--gpu] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
+scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
 # sammanfattning: <tmp>/release-check-summary.md, loggar: <tmp>/logs/<steg>.log
 ```
 
 ### Konfiguration
 
-`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`) och CLI-flaggor.
+`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`; API-nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY`) och CLI-flaggor.
 
 `docmirror healthcheck` läser konfigurationen (uttrycklig `--config` måste finnas; annars `/config/config.toml` om den finns, annars standardvärden), validerar den, skriver `ok` och avslutar med kod 0. Vid fel loggas orsaken och koden blir 1.
 
@@ -403,3 +407,36 @@ Regressionstester heter `review_NN_*` (NN = fyndets nummer).
     - Svar läses i bitar med gräns (`http::read_body_limited`). Begäranskroppar delas som `bytes::Bytes` mellan omförsöken, och TIFF-uppdelning körs i `spawn_blocking`.
     - Ny direkt beroende: `bytes` (fanns redan i trädet via reqwest/hyper).
 15. **Reserverade namn i `SRC`-roten** kontrolleras efter `exclude` och markörfilen. Felmeddelandet föreslår att man byter namn eller lägger till namnet i `exclude`.
+
+## Beslut WP10 (2026-12-11)
+
+Modellerna på CPU, fjärrmotorer och sidmarkörer på VLM-vägen (#11). Underlag: `docs/steg0-cpu-runners.md`.
+
+1. **Modellservrar på CPU är egna avbilder** (`docker/granite-cpu.Dockerfile`, `docker/svg-cpu.Dockerfile`, bygg-kontext `docker/`). Flerstegsbygge på `python:3.12-slim@sha256:5b5fe805…` (deps → test → runtime), låsta hjul (`docker/cpu-server/requirements-*.txt`, torch från PyTorch:s CPU-index), venv i `/opt/venv`, `USER 65532:65532`, `HF_HOME=/models`, `HF_HUB_OFFLINE=1`, skrivskyddat rotfilsystem med tmpfs `/tmp`, vikterna från volymen `models` (skrivskyddad). Gemensam server i standardbiblioteket (`openai_compat.py`): `/health`, `/v1/models`, `/v1/chat/completions` (icke-strömmande), ett anrop i taget, `MODEL_IDLE_UNLOAD_SECS` (0 = aldrig) släpper modellen efter tomgång, `malloc_trim` efter laddning och avlastning, valfri `API_KEY` (Bearer). Ingen paketpatch.
+   - `granite-cpu`: transformers 5.23.0, torch 2.14.0+cpu, `GRANITE_MODEL=500m|2b` (låsta revisioner), serverat modellnamn = repo-id, bf16. Tolkar docling-rs fält (`mm_processor_kwargs.fine_route`, `stop`, `max_tokens`, `temperature`).
+   - `svg-cpu`: transformers 4.46.3, torch 2.6.0+cpu, `Unlimited-SVG` med `custom_code`; `.cuda()` görs till identitet i processen (inte i filerna), `infer`-parametrarna som i `svg-worker` (2048/2048, `crop_mode=False`). `MAX_TOKENS_CAP` (30000).
+   - pytest körs i steget `--target test` (`docker build -f docker/granite-cpu.Dockerfile --target test docker`, 24 + 24 tester). GPU-tjänsten `svg-worker` är oförändrad.
+   - `fetch-models` kör `chmod -R a+rX /models` efter nedladdningen (HF-filer kan ha läge 600, och CPU-tjänsterna kör som 65532).
+2. **Compose-profiler:** `cpu-vlm` (`docling` + `granite-cpu` med alias `granite-vlm` + `docmirror-cpu-vlm`, SVG av), `cpu-svg` (`svg-cpu` med alias `svg-worker` + `docmirror-cpu-svg`, VLM av; `svg.timeout_secs` = `CPU_SVG_TIMEOUT_SECS`, standard 7200), `cpu-vlm-vllm` (`granite-cpu-vllm`: `vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea…`, `--model-impl transformers --enforce-eager`, `VLLM_CPU_KVCACHE_SPACE=2`; 7–8 GiB RAM, så på 16 GB inte tillsammans med `cpu-svg`) och `remote` (`docmirror-remote` + `docling-remote` på nätverken `backend` och `remote`; `backend` förblir internt). `mem_limit` per modelltjänst (`GRANITE_CPU_MEM_LIMIT` 3g, `GRANITE_VLLM_MEM_LIMIT` 10g, `SVG_CPU_MEM_LIMIT` 14g). Giltiga kombinationer står i huvudet i `compose.yaml`: en av `gpu`, `cpu`, `cpu-vlm`, `cpu-vlm-vllm`, `mock`, `docling-py`, `remote`; `cpu-svg` ensam eller med `cpu-vlm`/`cpu-vlm-vllm` (då `-e DOCMIRROR_NO_SVG=false`); `dev` med vilken som helst. Alla tio profiler och de två kombinationerna klarar `config -q` (release-kontrollens steg b).
+3. **Fjärrmotorer:** `vlm.api_key`/`svg.api_key` (typen `Secret`: `Debug` och `Serialize` skriver `***`, tom sträng avvisas) sätts bara ur miljön `DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY` och skickas som Bearer till `/v1/models` och chattanropen. Docling får nyckeln via `DOCLING_RS_VLM_API_KEY` (tom tas bort i startskriptet). Nya överstyrningar `--vlm-url`, `--svg-url`, `--svg-timeout-secs` (`DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`). TLS: rustls med Mozillas rötter inbyggda (ny crate `webpki-roots`, CDLA-Permissive-2.0, tillagd i `about.toml`: reqwest 0.13 har ingen webpki-feature och avbilden `FROM scratch` saknar systemets rotcertifikat), plus `SSL_CERT_FILE` och `http.extra_ca_file` (PEM; fel fil = konfigurationsfel). Testcrates `rcgen` och `tokio-rustls` (bara dev) för https-testerna i `tests/remote.rs`. Rekommenderade tidsgränser på CPU: `docling.vlm_timeout` (`DOCLING_VLM_TIMEOUT`) 600 s för 500M, 1200 s för 2B; `svg.timeout_secs` 7200.
+4. **Sidmarkörer på VLM-vägen (fel 6.1 i `docs/steg0-cpu-runners.md`):** docling-rs VLM-väg ger tom `prov`, så dokumentet fick bara en markör. Docling-klienten konverterar nu en PDF sida för sida (`pages=N-N`, parallellt inom samtidighetsgränsen) när sidantalet från native-vägen är större än 1, tar bort modellens egna `<location>`-markörer och sätter `page=N`. En enkel sida får `page=1`. Saknar svaret markörer trots flera sidor görs samma uppdelning. Misslyckas en sida blir dokumentet `partial` ("VLM-vägen gav inte alla sidor: sida N …"), transportfel ger `Unavailable` (`needs_retry`). `mock-openai` svarar med `<location value="N"/>` i sitt DocLang. Regressionstest `wp10_vlm_page_markers`.
+5. **Uppmätt på utvecklingsmaskinen** (Docker Desktop, 8 vCPU, 15 GiB, ingen GPU): `granite-cpu` 500M laddar på 7,7 s och tar 0,75 GiB. En lätt sida tar 13–17 s (1819 prompt-token, 75–101 utdata-token), en tät sida 134 s, och `skannat-avtal.pdf` (2 sidor) 33 s från början till slut, med rätt svensk text och `page=1`/`page=2`. `svg-cpu` laddar på 43–46 s med en topp på cirka 13 GiB (därav 14g). Efter laddningen tar den 2,3 GiB och under generering cirka 5 GiB. Organisationsschemat gav 640 token på 102 s (6,3 tok/s), giltig SVG. Utan `malloc_trim` efter laddningen låg RSS kvar på 11 GiB och processen dödades av OOM vid första anropet. Utvärderingen: `reports/eval-2026-12-11-cpu-vlm.md`.
+6. **Release-kontrollen:** steg i (`--cpu-models`, standard av) bygger `granite-cpu` (test och runtime), kör `evaluate` i `cpu-vlm` och kräver att alla frågor utanför VLM-dokumentet träffar, att `skannat-avtal.pdf` gick VLM-vägen med `page=1` och `page=2` och att invarianterna håller.
+
+Kommandon:
+
+```sh
+docker build -f docker/granite-cpu.Dockerfile --target test docker   # pytest
+docker build -f docker/svg-cpu.Dockerfile --target test docker
+docker compose --profile cpu-vlm run --rm docmirror-cpu-vlm convert /src /dst
+docker compose --profile cpu-svg run --rm docmirror-cpu-svg convert /src /dst
+docker compose --profile cpu-vlm --profile cpu-svg run --rm -e DOCMIRROR_NO_SVG=false docmirror-cpu-vlm convert /src /dst
+REMOTE_VLM_URL=https://vlm.example/v1 REMOTE_VLM_API_KEY=… docker compose --profile remote run --rm docmirror-remote convert /src /dst
+# riktig Granite på CPU mot testet (ignorerat):
+docker compose --profile cpu-vlm up -d --wait docling granite-cpu
+docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+  -e VLM_URL=http://granite-vlm:8000/v1 itest cargo test --locked --test vlm_live -- --ignored cpu_live_granite --nocapture
+scripts/release-check.sh --allow-dirty --cpu-models
+```
+
+Öppna frågor WP10: Granite 2B på CPU är inte körd genom docling (bara direkt i Steg 0). `granite-cpu-vllm` är startad i Steg 0 men inte körd genom docmirror. SVG-kvaliteten på CPU är bara prövad på organisationsschemat. Profilen `remote` är testad mot TLS-mockar, inte mot en riktig fjärrtjänst.

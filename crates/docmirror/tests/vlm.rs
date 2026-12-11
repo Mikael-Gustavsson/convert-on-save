@@ -46,6 +46,7 @@ fn http_config() -> HttpConfig {
         max_retries: 1,
         backoff_initial_ms: 10,
         backoff_max_ms: 20,
+        extra_ca_file: None,
     }
 }
 
@@ -250,11 +251,13 @@ async fn fr07_scanned_pdf_is_routed_to_vlm_with_model_and_versions() {
     );
     assert!(md.contains("Göteborgs hamn är Nordens största."), "{md}");
     assert!(md.contains("<!-- docmirror:loc page=1 -->"), "{md}");
+    // WP10: VLM-vägen sida för sida (native-passet gav 2 sidor), så även page=2.
+    assert!(md.contains("<!-- docmirror:loc page=2 -->"), "{md}");
     let index = fs::read_to_string(env.dst.join("_index.jsonl")).unwrap();
     assert!(index.contains("\"route\":\"vlm\""), "{index}");
     invariants::check(&env.dst).unwrap();
 
-    // Docling fick först native, sedan pipeline=vlm med vlm_model.
+    // Docling fick först native, sedan pipeline=vlm med vlm_model och pages=N-N per sida.
     let bodies: Vec<String> = docling
         .received_requests()
         .await
@@ -263,12 +266,17 @@ async fn fr07_scanned_pdf_is_routed_to_vlm_with_model_and_versions() {
         .filter(|r| r.url.path() == "/v1/convert")
         .map(|r| String::from_utf8_lossy(&r.body).into_owned())
         .collect();
-    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies.len(), 3);
     assert!(!bodies[0].contains("name=\"pipeline\""));
     assert!(!bodies[0].contains("name=\"vlm_model\""));
     assert!(
         bodies[1].contains("name=\"vlm_model\"\r\n\r\nibm-granite/granite-docling-v2-500m\r\n")
     );
+    assert!(bodies[2].contains("name=\"vlm_model\""));
+    for pages in ["1-1", "2-2"] {
+        let field = format!("name=\"pages\"\r\n\r\n{pages}\r\n");
+        assert!(bodies[1..].iter().any(|b| b.contains(&field)), "{pages}");
+    }
 
     // Andra körningen konverterar ingenting.
     assert_eq!(run(&env).await.unwrap().converted, 0);

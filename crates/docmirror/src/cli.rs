@@ -26,7 +26,7 @@ use thiserror::Error;
 
 use crate::clients::docling::mapper::MapOptions;
 use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
-use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, VlmModel};
+use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, Secret, VlmModel};
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
 use crate::evaluate::{self, EvaluateOptions};
 use crate::images::vector::SvgProcessor;
@@ -155,11 +155,36 @@ pub struct OverrideArgs {
     /// Docling-backend.
     #[arg(long, value_enum, env = "DOCMIRROR_DOCLING_BACKEND")]
     pub docling_backend: Option<DoclingBackend>,
+
+    /// Bas-URL till Granite-tjänsten (vlm.url), t.ex. en fjärrmotor. API-nyckeln sätts
+    /// bara med miljövariabeln DOCMIRROR_VLM_API_KEY.
+    #[arg(long, env = "DOCMIRROR_VLM_URL", value_name = "URL")]
+    pub vlm_url: Option<String>,
+
+    /// Bas-URL till SVG-tjänsten (svg.url). API-nyckeln sätts bara med
+    /// DOCMIRROR_SVG_API_KEY.
+    #[arg(long, env = "DOCMIRROR_SVG_URL", value_name = "URL")]
+    pub svg_url: Option<String>,
+
+    /// Tidsgräns per SVG-anrop i sekunder (svg.timeout_secs; på CPU 3600–7200).
+    #[arg(long, env = "DOCMIRROR_SVG_TIMEOUT_SECS", value_name = "SECS",
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub svg_timeout_secs: Option<u64>,
 }
 
+/// Miljövariablerna med API-nycklar. De läses bara ur miljön (en flagga syns i `ps`).
+pub const VLM_API_KEY_ENV: &str = "DOCMIRROR_VLM_API_KEY";
+/// Se [`VLM_API_KEY_ENV`].
+pub const SVG_API_KEY_ENV: &str = "DOCMIRROR_SVG_API_KEY";
+
 impl OverrideArgs {
-    /// Översätter flaggorna till [`Overrides`].
+    /// Översätter flaggorna och API-nycklarna i processens miljö till [`Overrides`].
     pub fn to_overrides(&self) -> Overrides {
+        self.to_overrides_with(|name| std::env::var(name).ok())
+    }
+
+    /// Som [`OverrideArgs::to_overrides`] med en egen miljö (tester).
+    pub fn to_overrides_with(&self, env: impl Fn(&str) -> Option<String>) -> Overrides {
         Overrides {
             source_url_base: self.source_url_base.clone(),
             include_hidden: self.include_hidden,
@@ -168,6 +193,11 @@ impl OverrideArgs {
             no_svg: self.no_svg,
             no_vlm: self.no_vlm,
             docling_backend: self.docling_backend,
+            vlm_url: self.vlm_url.clone(),
+            svg_url: self.svg_url.clone(),
+            svg_timeout_secs: self.svg_timeout_secs,
+            vlm_api_key: env(VLM_API_KEY_ENV).and_then(Secret::new),
+            svg_api_key: env(SVG_API_KEY_ENV).and_then(Secret::new),
         }
     }
 }
@@ -689,6 +719,42 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn wp10_remote_overrides_and_api_keys_from_env_only() {
+        let cli = parse(&[
+            "convert",
+            "/src",
+            "/dst",
+            "--vlm-url",
+            "https://vlm.example/v1",
+            "--svg-url",
+            "https://svg.example/v1",
+            "--svg-timeout-secs",
+            "7200",
+        ])
+        .unwrap();
+        let Command::Convert(a) = cli.command else {
+            panic!("expected convert");
+        };
+        let o = a.overrides.to_overrides_with(|name| match name {
+            VLM_API_KEY_ENV => Some("vlm-hemlig".to_owned()),
+            SVG_API_KEY_ENV => Some(" ".to_owned()),
+            _ => None,
+        });
+        assert_eq!(o.vlm_url.as_deref(), Some("https://vlm.example/v1"));
+        assert_eq!(o.svg_url.as_deref(), Some("https://svg.example/v1"));
+        assert_eq!(o.svg_timeout_secs, Some(7200));
+        assert_eq!(
+            o.vlm_api_key.as_ref().map(Secret::expose),
+            Some("vlm-hemlig")
+        );
+        assert_eq!(o.svg_api_key, None, "blank key is ignored");
+        assert!(!format!("{o:?}").contains("hemlig"));
+        // Ingen flagga för nycklarna (de skulle synas i processlistan).
+        assert!(parse(&["convert", "/src", "/dst", "--vlm-api-key", "x"]).is_err());
+        assert!(parse(&["convert", "/src", "/dst", "--svg-timeout-secs", "0"]).is_err());
     }
 
     #[test]

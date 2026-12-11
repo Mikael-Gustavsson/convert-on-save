@@ -70,6 +70,38 @@ pub enum DoclingBackend {
     Py,
 }
 
+/// En hemlighet (API-nyckel, WP10). Visas aldrig: `Debug` ger `Secret(***)` och
+/// serialisering ger `"***"`, så att `tracing::debug!(?config)` och liknande aldrig
+/// skriver ut nyckeln.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    /// En hemlighet; tom sträng (efter trimning) ger `None`.
+    pub fn new(value: impl Into<String>) -> Option<Self> {
+        let value = value.into().trim().to_owned();
+        (!value.is_empty()).then_some(Self(value))
+    }
+
+    /// Värdet (bara för att sätta `Authorization`-huvudet).
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+impl Serialize for Secret {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str("***")
+    }
+}
+
 /// Granite Docling V2-modell i `granite-vlm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
 pub enum VlmModel {
@@ -292,6 +324,9 @@ pub struct HttpConfig {
     pub backoff_initial_ms: u64,
     /// Längsta väntetid vid backoff (ms).
     pub backoff_max_ms: u64,
+    /// Extra CA-certifikat (PEM, en eller flera) för `https://`-tjänster med egen CA,
+    /// utöver de inbyggda Mozilla-rötterna och `SSL_CERT_FILE` (WP10).
+    pub extra_ca_file: Option<PathBuf>,
 }
 
 impl Default for HttpConfig {
@@ -301,6 +336,7 @@ impl Default for HttpConfig {
             max_retries: 3,
             backoff_initial_ms: 500,
             backoff_max_ms: 30_000,
+            extra_ca_file: None,
         }
     }
 }
@@ -369,6 +405,10 @@ pub struct VlmConfig {
     pub max_tokens: u32,
     /// Bas-URL till `granite-vlm` (för hälsokontroll; Docling anropar den direkt).
     pub url: String,
+    /// API-nyckel för `vlm.url` (`Authorization: Bearer`), t.ex. en fjärrmotor (WP10).
+    /// Sätts helst med `DOCMIRROR_VLM_API_KEY`, inte i en incheckad fil. Docling får
+    /// samma nyckel via `DOCLING_RS_VLM_API_KEY` i compose.
+    pub api_key: Option<Secret>,
     /// Tidsgräns per anrop (s).
     pub timeout_secs: u64,
     /// Högst så här många samtidiga anrop.
@@ -387,6 +427,7 @@ impl Default for VlmConfig {
             temperature: 0.0,
             max_tokens: 8192,
             url: "http://granite-vlm:8000/v1".to_owned(),
+            api_key: None,
             timeout_secs: 600,
             max_concurrency: 4,
             min_chars_per_page: 50,
@@ -402,6 +443,9 @@ pub struct SvgConfig {
     pub enabled: bool,
     /// Bas-URL till det OpenAI-kompatibla API:t.
     pub url: String,
+    /// API-nyckel för `svg.url` (`Authorization: Bearer`), t.ex. en fjärrmotor (WP10).
+    /// Sätts helst med `DOCMIRROR_SVG_API_KEY`, inte i en incheckad fil.
+    pub api_key: Option<Secret>,
     /// `--served-model-name` i `svg-worker`.
     pub model: String,
     /// Hugging Face-repot (för `model` i indexet).
@@ -427,6 +471,7 @@ impl Default for SvgConfig {
         Self {
             enabled: true,
             url: "http://svg-worker:8000/v1".to_owned(),
+            api_key: None,
             model: "Unlimited-SVG".to_owned(),
             model_repo: "baidu/Unlimited-SVG".to_owned(),
             model_revision: "b639846504cd82058351bd2db65da17c4a848b6c".to_owned(),
@@ -457,6 +502,16 @@ pub struct Overrides {
     pub no_vlm: bool,
     /// `--docling-backend rs|py` / `DOCMIRROR_DOCLING_BACKEND`.
     pub docling_backend: Option<DoclingBackend>,
+    /// `--vlm-url` / `DOCMIRROR_VLM_URL` (WP10, t.ex. en fjärrmotor).
+    pub vlm_url: Option<String>,
+    /// `--svg-url` / `DOCMIRROR_SVG_URL` (WP10).
+    pub svg_url: Option<String>,
+    /// `--svg-timeout-secs` / `DOCMIRROR_SVG_TIMEOUT_SECS` (WP10; SVG på CPU tar minuter).
+    pub svg_timeout_secs: Option<u64>,
+    /// `DOCMIRROR_VLM_API_KEY` (bara miljön, aldrig en flagga: syns då i `ps`).
+    pub vlm_api_key: Option<Secret>,
+    /// `DOCMIRROR_SVG_API_KEY` (bara miljön).
+    pub svg_api_key: Option<Secret>,
 }
 
 impl Config {
@@ -525,6 +580,21 @@ impl Config {
         }
         if let Some(backend) = overrides.docling_backend {
             self.docling.backend = backend;
+        }
+        if let Some(url) = overrides.vlm_url.as_deref().filter(|u| !u.is_empty()) {
+            self.vlm.url = url.to_owned();
+        }
+        if let Some(url) = overrides.svg_url.as_deref().filter(|u| !u.is_empty()) {
+            self.svg.url = url.to_owned();
+        }
+        if let Some(secs) = overrides.svg_timeout_secs {
+            self.svg.timeout_secs = secs;
+        }
+        if let Some(key) = &overrides.vlm_api_key {
+            self.vlm.api_key = Some(key.clone());
+        }
+        if let Some(key) = &overrides.svg_api_key {
+            self.svg.api_key = Some(key.clone());
         }
     }
 
@@ -628,6 +698,29 @@ impl Config {
         }
         if self.docling.ocr_lang.is_empty() {
             return Err(invalid("docling.ocr_lang", "must not be empty"));
+        }
+
+        if self
+            .http
+            .extra_ca_file
+            .as_ref()
+            .is_some_and(|p| p.as_os_str().is_empty())
+        {
+            return Err(invalid(
+                "http.extra_ca_file",
+                "must not be empty (omit the key instead)",
+            ));
+        }
+        for (key, secret) in [
+            ("vlm.api_key", &self.vlm.api_key),
+            ("svg.api_key", &self.svg.api_key),
+        ] {
+            if secret
+                .as_ref()
+                .is_some_and(|s| s.expose().trim().is_empty())
+            {
+                return Err(invalid(key, "must not be empty (omit the key instead)"));
+            }
         }
 
         http_url("vlm.url", &self.vlm.url)?;
@@ -749,7 +842,17 @@ mod tests {
             no_svg: true,
             no_vlm: true,
             docling_backend: Some(DoclingBackend::Py),
+            vlm_url: Some("https://vlm.example/v1".to_owned()),
+            svg_url: Some("https://svg.example/v1".to_owned()),
+            svg_timeout_secs: Some(7200),
+            vlm_api_key: Secret::new("vlm-key"),
+            svg_api_key: Secret::new("svg-key"),
         });
+        assert_eq!(c.vlm.url, "https://vlm.example/v1");
+        assert_eq!(c.svg.url, "https://svg.example/v1");
+        assert_eq!(c.svg.timeout_secs, 7200);
+        assert_eq!(c.vlm.api_key.as_ref().map(Secret::expose), Some("vlm-key"));
+        assert_eq!(c.svg.api_key.as_ref().map(Secret::expose), Some("svg-key"));
         assert_eq!(
             c.source_url_base.as_deref(),
             Some("https://gitea.example/p/")
@@ -788,6 +891,34 @@ mod tests {
         for case in cases {
             let c = parse(case).unwrap();
             assert!(c.validate().is_err(), "should be invalid: {case}");
+        }
+    }
+
+    #[test]
+    fn wp10_api_keys_are_never_shown() {
+        let c = parse(
+            "[http]\nextra_ca_file = \"/certs/ca.pem\"\n[vlm]\napi_key = \"hemlig-vlm\"\n[svg]\napi_key = \"hemlig-svg\"\n",
+        )
+        .unwrap();
+        c.validate().unwrap();
+        assert_eq!(
+            c.http.extra_ca_file.as_deref(),
+            Some(Path::new("/certs/ca.pem"))
+        );
+        assert_eq!(c.vlm.api_key.as_ref().unwrap().expose(), "hemlig-vlm");
+        let debug = format!("{c:?}");
+        assert!(!debug.contains("hemlig"), "{debug}");
+        assert!(debug.contains("Secret(***)"), "{debug}");
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(!json.contains("hemlig"), "{json}");
+        assert_eq!(Secret::new("  "), None);
+        assert_eq!(Secret::new(" k ").unwrap().expose(), "k");
+        for bad in [
+            "[vlm]\napi_key = \"\"",
+            "[svg]\napi_key = \" \"",
+            "[http]\nextra_ca_file = \"\"",
+        ] {
+            assert!(parse(bad).unwrap().validate().is_err(), "{bad}");
         }
     }
 

@@ -10,19 +10,37 @@
 #   mock          docmirror-mock + docling + mock-granite + mock-svg: VLM- och SVG-vägen
 #                 utan GPU (mock-openai under namnen granite-vlm/svg-worker), samt
 #                 itest-mock (testet vlm_mock_live)
+#   cpu-vlm       docmirror-cpu-vlm + docling + granite-cpu: VLM-vägen med riktig Granite
+#                 på CPU (transformers, egen avbild), SVG avstängd (WP10)
+#   cpu-svg       svg-cpu: Unlimited-SVG på CPU (transformers, egen avbild) under namnet
+#                 svg-worker, + docmirror-cpu-svg (VLM av). Med cpu-vlm: kör
+#                 docmirror-cpu-vlm med -e DOCMIRROR_NO_SVG=false (VLM + SVG)
+#   cpu-vlm-vllm  som cpu-vlm men Granite i vllm/vllm-openai-cpu (granite-cpu-vllm,
+#                 7–8 GiB RAM; 16 GB räcker inte tillsammans med cpu-svg)
+#   remote        docmirror-remote + docling-remote mot fjärrmotorer (REMOTE_VLM_URL,
+#                 REMOTE_SVG_URL, API-nycklar ur miljön), inga lokala modelltjänster;
+#                 nätverket `remote` har utgående trafik
 #
 # GRANITE_MODEL=500m|2b (standard 500m) väljer Granite Docling V2 för granite-vlm,
-# docling (DOCLING_RS_VLM_MODEL, fin väg bara för 500m) och docmirror (--model).
+# granite-cpu, granite-cpu-vllm, docling (DOCLING_RS_VLM_MODEL, fin väg bara för 500m)
+# och docmirror (--model).
 #
 # Exempel (se AGENTS.md):
 #   docker compose --profile gpu run --rm docmirror convert /src /dst
 #   docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
+#   docker compose --profile cpu-vlm run --rm docmirror-cpu-vlm convert /src /dst
+#   docker compose --profile cpu-vlm --profile cpu-svg run --rm -e DOCMIRROR_NO_SVG=false \
+#     docmirror-cpu-vlm convert /src /dst
+#   docker compose --profile remote run --rm docmirror-remote convert /src /dst
 #   docker compose --profile dev run --rm test
 #
 # Värdspecifika sökvägar sätts i .env (kopiera .env.example).
-# Kombinera inte profilerna gpu/cpu med docling-py: båda Docling-tjänsterna använder
-# nätverksnamnet `docling`. Kombinera inte heller gpu med mock: mockarna använder
-# nätverksnamnen `granite-vlm` och `svg-worker`.
+# Giltiga kombinationer: en av gpu, cpu, cpu-vlm, cpu-vlm-vllm, mock, docling-py, remote;
+# cpu-svg ensam eller med cpu-vlm/cpu-vlm-vllm; dev med vilken som helst.
+# Kombinera inte profilerna gpu/cpu/cpu-*/mock/remote med docling-py (och inte remote med
+# de andra): Docling-tjänsterna använder nätverksnamnet `docling`. Kombinera inte gpu,
+# mock, cpu-vlm och cpu-vlm-vllm med varandra: de använder nätverksnamnet `granite-vlm`
+# (gpu, mock och cpu-svg delar dessutom `svg-worker`).
 
 name: docmirror
 
@@ -90,6 +108,8 @@ x-docling-rs: &docling-rs
         500m|2b) ;;
         *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
       esac
+      # Tom nyckel (lokala profiler) skickas inte alls (profilen remote sätter den).
+      if [ -z "$${DOCLING_RS_VLM_API_KEY:-}" ]; then unset DOCLING_RS_VLM_API_KEY; fi
       export DOCLING_RS_VLM_MODEL="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
       if [ "$${GRANITE_MODEL}" = 500m ] && [ "$${GRANITE_FINE_ROUTE}" = true ]; then
         export DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'
@@ -176,18 +196,85 @@ services:
       mock-svg:
         condition: service_healthy
 
+  # VLM-vägen med riktig Granite på CPU (profilerna cpu-vlm och cpu-vlm-vllm, WP10).
+  # SVG är av; med profilen cpu-svg aktiv och -e DOCMIRROR_NO_SVG=false går även
+  # diagrammen till svg-cpu (långsamt: minuter per diagram, därav lång tidsgräns).
+  # Beroenden med required: false väntas bara in när deras profil är aktiv.
+  docmirror-cpu-vlm:
+    <<: *docmirror
+    profiles: [cpu-vlm, cpu-vlm-vllm]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_NO_SVG: "true"
+      DOCMIRROR_SVG_TIMEOUT_SECS: ${CPU_SVG_TIMEOUT_SECS:-7200}
+    depends_on:
+      docling:
+        condition: service_healthy
+      granite-cpu:
+        condition: service_healthy
+        required: false
+      granite-cpu-vllm:
+        condition: service_healthy
+        required: false
+      svg-cpu:
+        condition: service_healthy
+        required: false
+
+  # SVG på CPU utan VLM (profilen cpu-svg ensam).
+  docmirror-cpu-svg:
+    <<: *docmirror
+    profiles: [cpu-svg]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_NO_VLM: "true"
+      DOCMIRROR_SVG_TIMEOUT_SECS: ${CPU_SVG_TIMEOUT_SECS:-7200}
+    depends_on:
+      docling:
+        condition: service_healthy
+      svg-cpu:
+        condition: service_healthy
+
+  # Fjärrmotorer (profilen remote, WP10): Granite och Unlimited-SVG körs på en annan
+  # maskin bakom OpenAI-kompatibla API:er (vLLM med --api-key, svg-cpu/granite-cpu med
+  # API_KEY, gärna bakom TLS). Nycklarna läses ur miljön (.env, aldrig config.toml) och
+  # loggas aldrig. https:// fungerar direkt för certifikat från publika CA:er (Mozillas
+  # rötter är inbyggda); egen CA: montera PEM-filen och sätt SSL_CERT_FILE, t.ex.
+  #   docker compose --profile remote run --rm -v ./ca.pem:/config/ca.pem:ro \
+  #     -e SSL_CERT_FILE=/config/ca.pem docmirror-remote convert /src /dst
+  # REMOTE_NO_VLM/REMOTE_NO_SVG=true stänger av respektive väg.
+  docmirror-remote:
+    <<: *docmirror
+    profiles: [remote]
+    networks: [backend, remote]
+    environment:
+      <<: *docmirror-env
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_VLM_URL: ${REMOTE_VLM_URL:-https://vlm.invalid/v1}
+      DOCMIRROR_VLM_API_KEY: ${REMOTE_VLM_API_KEY:-}
+      DOCMIRROR_SVG_URL: ${REMOTE_SVG_URL:-https://svg.invalid/v1}
+      DOCMIRROR_SVG_API_KEY: ${REMOTE_SVG_API_KEY:-}
+      DOCMIRROR_SVG_TIMEOUT_SECS: ${REMOTE_SVG_TIMEOUT_SECS:-1800}
+      DOCMIRROR_NO_VLM: ${REMOTE_NO_VLM:-false}
+      DOCMIRROR_NO_SVG: ${REMOTE_NO_SVG:-false}
+    depends_on:
+      docling-remote:
+        condition: service_healthy
+
   # -------------------------------------------------------------------------
   # Docling (Rust-porten). Porten exponeras bara på backend-nätverket.
   docling:
     <<: *docling-rs
     # dev: för integrationstesterna (tjänsten itest).
     # mock: endpointen granite-vlm är då mock-granite (nätverksalias).
-    profiles: [gpu, cpu, dev, mock]
-    environment:
+    # cpu-vlm/cpu-vlm-vllm: granite-vlm är granite-cpu respektive granite-cpu-vllm.
+    profiles: [gpu, cpu, dev, mock, cpu-vlm, cpu-vlm-vllm, cpu-svg]
+    environment: &docling-env
       # VLM-endpointen låses på serversidan (kräver inte --allow-url-fetch);
-      # docmirror skickar pipeline=vlm och vlm_model.
+      # docmirror skickar pipeline=vlm, vlm_model och (WP10) pages=N-N per sida.
       DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
-      DOCLING_RS_VLM_TIMEOUT: "600"
+      # Per sida: 500M på CPU tar 15–170 s, 2B uppskattningsvis upp till 12 min.
+      DOCLING_RS_VLM_TIMEOUT: ${DOCLING_VLM_TIMEOUT:-600}
       # Modell och fin väg sätts av startskriptet i x-docling-rs.
       GRANITE_MODEL: ${GRANITE_MODEL:-500m}
       # Täthetsroutern kan inte köras på klientsidan: fin väg för alla sidor (500M).
@@ -195,6 +282,23 @@ services:
       # Inbyggda PP-OCR klarar bara en/ch; Tesseract med svenska som standard.
       DOCLING_RS_OCR_ENGINE: tesseract
       DOCLING_RS_OCR_LANG: swe
+
+  # Docling mot en fjärrmotor (profilen remote, WP10): samma avbild och skript, nås
+  # under namnet `docling` på backend och har utgående trafik via nätverket `remote`.
+  # Avbilden (Debian 13) har ca-certificates; egen CA monteras ovanpå
+  # /etc/ssl/certs/ca-certificates.crt eller via SSL_CERT_FILE [overifierat].
+  docling-remote:
+    <<: *docling-rs
+    profiles: [remote]
+    networks:
+      backend:
+        aliases: [docling]
+      remote: {}
+    environment:
+      <<: *docling-env
+      DOCLING_RS_VLM_ENDPOINT: ${REMOTE_VLM_URL:-https://vlm.invalid/v1}
+      DOCLING_RS_VLM_API_KEY: ${REMOTE_VLM_API_KEY:-}
+      DOCLING_RS_VLM_TIMEOUT: ${DOCLING_VLM_TIMEOUT:-1200}
 
   # Docling (Python), profilen docling-py. Nås under samma namn: `docling`.
   docling-py:
@@ -313,6 +417,132 @@ services:
       start_period: 900s
 
   # -------------------------------------------------------------------------
+  # Modelltjänster på CPU (WP10, docs/steg0-cpu-runners.md). Egna små avbilder:
+  # python:3.12-slim (digest) + låsta CPU-hjul för torch/transformers, USER 65532,
+  # skrivskyddat rotfilsystem, vikter från volymen `models` (skrivskyddad, offline).
+  # Ett anrop i taget. MODEL_IDLE_UNLOAD_SECS > 0 släpper modellen efter tomgång och
+  # laddar den igen vid nästa anrop (0 = aldrig).
+  #
+  # Granite Docling V2 med transformers 5.23.0 (500M: 14–16 s per lätt sida, 134 s för
+  # en tät; 0,8 GiB RAM). Nås som granite-vlm, så docling och docmirror använder samma
+  # URL som i gpu-profilen. 2B: GRANITE_CPU_MEM_LIMIT=8g och DOCLING_VLM_TIMEOUT=1200.
+  granite-cpu:
+    build:
+      context: ./docker
+      dockerfile: granite-cpu.Dockerfile
+      target: runtime
+    image: docmirror-granite-cpu:local
+    profiles: [cpu-vlm]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${GRANITE_CPU_MEM_LIMIT:-3g}
+    environment:
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      MODEL_IDLE_UNLOAD_SECS: ${GRANITE_IDLE_UNLOAD_SECS:-0}
+    volumes:
+      - type: volume
+        source: models
+        target: /models
+        read_only: true
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [granite-vlm]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+
+  # Alternativ: Granite i vLLM:s officiella CPU-avbild (profilen cpu-vlm-vllm). Kör flera
+  # sidor samtidigt men tar 7–8 GiB RAM, startar på ~80 s och första anropet tar ~100 s.
+  # Kräver --enforce-eager (annars hänger uppvärmningen på AVX2) och --model-impl
+  # transformers. VLLM_CPU_KVCACHE_SPACE=2 (GiB): 4 gav "Available memory … less than
+  # requested memory for kv" på 16 GB. På en maskin med 16 GB räcker minnet inte för
+  # granite-cpu-vllm och svg-cpu samtidigt (7,4 + 11 GiB); kör SVG i ett separat pass.
+  granite-cpu-vllm:
+    image: vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea0e78377c16e1c54d328e6a39134d62ea6c88374fd6bebe2918977a35
+    profiles: [cpu-vlm-vllm]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        case "$${GRANITE_MODEL}" in
+          500m) revision=5c755096c2bda47ca448794fb842f758dd959a58; set -- --trust-request-mm-kwargs ;;
+          2b) revision=1188de9c73d1944d15bbd03ea8691fffe9d1ac09; set -- ;;
+          *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+        esac
+        repo="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+        echo "granite-cpu-vllm: $${repo}@$${revision} $$*"
+        exec vllm serve "$${repo}" \
+          --revision "$${revision}" \
+          --served-model-name "$${repo}" \
+          --model-impl transformers \
+          --enforce-eager \
+          --max-model-len 12288 \
+          --max-num-batched-tokens 8192 \
+          --mm-processor-cache-gb 0 \
+          --limit-mm-per-prompt '{"image": 1}' \
+          --host 0.0.0.0 \
+          --port 8000 \
+          "$$@"
+    environment:
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+      VLLM_CPU_KVCACHE_SPACE: "2"
+    mem_limit: ${GRANITE_VLLM_MEM_LIMIT:-10g}
+    shm_size: 2gb
+    volumes:
+      - models:/models
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [granite-vlm]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+
+  # Unlimited-SVG med transformers 4.46.3 (custom_code, .cuda() som identitet i
+  # processen; ingen paketpatch). Organisationsschemat: 640–652 token på 97–104 s
+  # (6–7 tok/s). RAM: ~13 GiB under laddningen (46 s), 2,3 GiB efter, ~5 GiB under
+  # generering; ett komplext diagram på 5–15k token tar 15–80 min.
+  # Nås som svg-worker. docmirror kör med svg.timeout_secs = CPU_SVG_TIMEOUT_SECS (7200).
+  # GPU-tjänsten svg-worker (vLLM 0.33.0) är oförändrad.
+  svg-cpu:
+    build:
+      context: ./docker
+      dockerfile: svg-cpu.Dockerfile
+      target: runtime
+    image: docmirror-svg-cpu:local
+    profiles: [cpu-svg]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${SVG_CPU_MEM_LIMIT:-14g}
+    environment:
+      MODEL_IDLE_UNLOAD_SECS: ${SVG_IDLE_UNLOAD_SECS:-0}
+      MAX_TOKENS_CAP: ${SVG_CPU_MAX_TOKENS:-30000}
+    volumes:
+      - type: volume
+        source: models
+        target: /models
+        read_only: true
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [svg-worker]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+
+  # -------------------------------------------------------------------------
   # Mockar av granite-vlm och svg-worker (profilen mock): mock-openai, FROM scratch.
   # Nås under samma nätverksnamn som de riktiga tjänsterna, så docling och docmirror
   # använder sina vanliga URL:er. Varje anrop loggas som en JSON-rad på stdout
@@ -366,6 +596,10 @@ services:
         ]:
             print("downloading", repo, rev, flush=True)
             snapshot_download(repo_id=repo, revision=rev)
+        # CPU-tjänsterna (granite-cpu, svg-cpu) kör som 65532 och läser volymen
+        # skrivskyddat: alla filer ska vara läsbara för alla (WP10).
+        import subprocess
+        subprocess.run(["chmod", "-R", "a+rX", "/models"], check=True)
         print("done", flush=True)
     environment:
       HF_HOME: /models
@@ -463,6 +697,9 @@ networks:
     internal: true
   # Bara för fetch-models.
   egress: {}
+  # Utgående trafik till fjärrmotorer (profilen remote): bara docmirror-remote och
+  # docling-remote (WP10). backend förblir internt.
+  remote: {}
 
 volumes:
   state:

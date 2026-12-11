@@ -17,6 +17,8 @@ accepted = [
     "Unlicense",
     "Apache-2.0 WITH LLVM-exception",
     "BSL-1.0",
+    # webpki-roots (WP10): Mozillas rotcertifikat, tillåtande licens för data.
+    "CDLA-Permissive-2.0",
 ]
 
 # Bara det som länkas in i den statiska binären.

@@ -1,0 +1,14 @@
+# Unlimited-SVG på CPU (WP10). torch/torchvision installeras först från PyTorch:s
+# CPU-index (se svg-cpu.Dockerfile). Pinnarna är Unlimited-SVG:s README (infer_hf.py)
+# och de som mättes i docs/steg0-cpu-runners.md §3 (unlimited-svg-cpu:local, pip freeze).
+transformers==4.46.3
+tokenizers==0.20.3
+huggingface_hub==0.36.0
+safetensors==0.8.0
+accelerate==1.16.0
+einops==0.8.2
+addict==2.4.0
+easydict==1.14
+pillow==13.0.0
+numpy==2.5.4
+requests==2.34.2

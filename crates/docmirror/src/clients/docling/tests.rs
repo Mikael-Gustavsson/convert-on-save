@@ -31,6 +31,7 @@ fn http_config() -> HttpConfig {
         max_retries: 2,
         backoff_initial_ms: 10,
         backoff_max_ms: 50,
+        extra_ca_file: None,
     }
 }
 
@@ -603,6 +604,204 @@ async fn review_05_converter_maps_503_to_unavailable() {
     let file = source("bilder/organisationsschema.png", "png");
     let err = converter(&server)
         .convert(&file, &opts(Route::Native))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ConvertError::Unavailable(_)), "{err}");
+}
+
+/// Multipart-fält i en kropp med binära byte (`body_string_contains` kräver UTF-8).
+struct FormField(&'static str, &'static str);
+
+impl wiremock::Match for FormField {
+    fn matches(&self, request: &wiremock::Request) -> bool {
+        has_field(&String::from_utf8_lossy(&request.body), self.0, self.1)
+    }
+}
+
+fn vlm_converter(server: &MockServer) -> DoclingConverter {
+    DoclingConverter::new(
+        Arc::new(client(server, DoclingBackend::Rs)),
+        Route::Vlm,
+        MapOptions::default(),
+    )
+}
+
+fn vlm_opts(page_count_hint: Option<u32>) -> ConvertOptions {
+    ConvertOptions {
+        page_count_hint,
+        ..opts(Route::Vlm)
+    }
+}
+
+/// Docling-mock med riktiga svar från docling-rs + Granite 500M (tom `prov`): hela
+/// dokumentet utan `pages`, och sida 1 och 2 med `pages=N-N`.
+async fn granite_docling_mock() -> MockServer {
+    let server = MockServer::start().await;
+    for (pages, name) in [
+        ("1-1", "vlm-granite-500m-page1.json"),
+        ("2-2", "vlm-granite-500m-page2.json"),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/v1/convert"))
+            .and(FormField("pages", pages))
+            .respond_with(json(fixture_bytes(name)))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/v1/convert"))
+        .respond_with(json(fixture_bytes("vlm-granite-500m-scanned.json")))
+        .with_priority(5)
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Sidmarkören närmast ovanför stycket som innehåller `needle`.
+fn page_of(blocks: &[Block], needle: &str) -> Option<u32> {
+    let mut page = None;
+    for b in blocks {
+        match b {
+            Block::Loc(Location::Page(n)) => page = Some(*n),
+            Block::Paragraph(t) | Block::Heading { text: t, .. } if t.contains(needle) => {
+                return page;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// WP10 (fel 6.1 i docs/steg0-cpu-runners.md): riktig Granite-utdata ger tom `prov` i
+/// docling-rs, så VLM-vägen konverterar sida för sida och sätter `page=N` själv.
+#[tokio::test]
+async fn wp10_vlm_page_markers() {
+    let server = granite_docling_mock().await;
+    let file = source("avtal/skannat-avtal.pdf", "pdf");
+
+    // Den riktiga modellens svar för hela dokumentet saknar lägen helt.
+    let whole: DoclingDocument =
+        serde_json::from_slice(&fixture_bytes("vlm-granite-500m-scanned.json")).unwrap();
+    let mapped = mapper::map_document(&whole, "pdf", &MapOptions::default());
+    assert!(!mapped.blocks.iter().any(|b| matches!(b, Block::Loc(_))));
+    assert_eq!(mapped.counts.pages, Some(2));
+
+    // Med känt sidantal (native-passet): ett anrop per sida.
+    let doc = vlm_converter(&server)
+        .convert(&file, &vlm_opts(Some(2)))
+        .await
+        .unwrap();
+    assert_eq!(doc.status, DocStatus::Ok, "{:?}", doc.status_reason);
+    assert_eq!(doc.route, Route::Vlm);
+    assert_eq!(doc.counts.pages, Some(2));
+    assert_eq!(doc.blocks.first(), Some(&Block::Loc(Location::Page(1))));
+    assert_eq!(page_of(&doc.blocks, "TILLÄGGSAVTAL NR 7"), Some(1));
+    assert_eq!(page_of(&doc.blocks, "Storgatan 12 i Skellefteå"), Some(1));
+    assert_eq!(page_of(&doc.blocks, "NYCKELKVITTENS"), Some(2));
+    assert_eq!(page_of(&doc.blocks, "Björn Säterberg"), Some(2));
+    assert_eq!(doc.title.as_deref(), Some("TILLÄGGSAVTAL NR 7"));
+    assert_eq!(
+        doc.versions.get("vlm_model").map(String::as_str),
+        Some("ibm-granite/granite-docling-v2-500m")
+    );
+    let b = bodies(&server).await;
+    assert_eq!(b.len(), 2, "one request per page");
+    assert!(b.iter().all(|body| has_field(body, "pipeline", "vlm")));
+    assert!(b.iter().any(|body| has_field(body, "pages", "1-1")));
+    assert!(b.iter().any(|body| has_field(body, "pages", "2-2")));
+
+    // Utan känt sidantal: ett anrop för hela dokumentet, sedan sida för sida eftersom
+    // svaret saknar lägen och har två sidor.
+    let server = granite_docling_mock().await;
+    let doc = vlm_converter(&server)
+        .convert(&file, &vlm_opts(None))
+        .await
+        .unwrap();
+    assert_eq!(page_of(&doc.blocks, "Björn Säterberg"), Some(2));
+    let b = bodies(&server).await;
+    assert_eq!(b.len(), 3);
+    assert!(!b[0].contains("name=\"pages\""));
+
+    // Native-vägen påverkas inte (inga pages-anrop).
+    let server = granite_docling_mock().await;
+    converter(&server)
+        .convert(&file, &opts(Route::Native))
+        .await
+        .unwrap();
+    assert!(!bodies(&server).await[0].contains("name=\"pages\""));
+}
+
+/// WP10: en sida utan lägen får `page=1`; misslyckas en av flera sidor blir dokumentet
+/// `partial`, och ett transportfel ger `Unavailable` (försöks igen).
+#[tokio::test]
+async fn wp10_vlm_single_page_and_page_failures() {
+    let file = source("avtal/skannat-avtal.pdf", "pdf");
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(json(fixture_bytes("vlm-granite-500m-page1.json")))
+        .mount(&server)
+        .await;
+    let doc = vlm_converter(&server)
+        .convert(&file, &vlm_opts(Some(1)))
+        .await
+        .unwrap();
+    assert_eq!(doc.blocks.first(), Some(&Block::Loc(Location::Page(1))));
+    assert_eq!(page_of(&doc.blocks, "Storgatan"), Some(1));
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(FormField("pages", "2-2"))
+        .respond_with(
+            ResponseTemplate::new(422)
+                .set_body_string(r#"{"error":"parse error: vlm: all 1 pages failed"}"#),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(json(fixture_bytes("vlm-granite-500m-page1.json")))
+        .with_priority(5)
+        .mount(&server)
+        .await;
+    let doc = vlm_converter(&server)
+        .convert(&file, &vlm_opts(Some(2)))
+        .await
+        .unwrap();
+    assert_eq!(doc.status, DocStatus::Partial);
+    assert!(
+        doc.status_reason.as_deref().unwrap().contains("sida 2"),
+        "{:?}",
+        doc.status_reason
+    );
+    assert_eq!(page_of(&doc.blocks, "Storgatan"), Some(1));
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(422).set_body_string(r#"{"error":"vlm failed"}"#))
+        .mount(&server)
+        .await;
+    let doc = vlm_converter(&server)
+        .convert(&file, &vlm_opts(Some(2)))
+        .await
+        .unwrap();
+    assert_eq!(doc.status, DocStatus::Unsupported, "all pages unsupported");
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(FormField("pages", "1-1"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(json(fixture_bytes("vlm-granite-500m-page2.json")))
+        .with_priority(5)
+        .mount(&server)
+        .await;
+    let err = vlm_converter(&server)
+        .convert(&file, &vlm_opts(Some(2)))
         .await
         .unwrap_err();
     assert!(matches!(err, ConvertError::Unavailable(_)), "{err}");

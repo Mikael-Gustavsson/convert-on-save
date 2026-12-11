@@ -1623,7 +1623,10 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
         min_chars_per_page: env.config.vlm.min_chars_per_page,
     };
     if let Some(new_route) = router::refine_route(&doc, &policy) {
-        let vlm_opts = ConvertOptions::from_config(&env.config, new_route);
+        let vlm_opts = ConvertOptions {
+            page_count_hint: doc.counts.pages,
+            ..ConvertOptions::from_config(&env.config, new_route)
+        };
         match converters.get(new_route).convert(&file, &vlm_opts).await {
             // Bara ok/partial ersätter native-resultatet. docling-rs svarar 422 (blir
             // `unsupported`) när alla VLM-sidor misslyckas, t.ex. fel modell i vLLM.

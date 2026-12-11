@@ -18,6 +18,11 @@
 #   g  svg-worker   (--with-svg-worker) bygg docker/svg-worker.Dockerfile (cirka 35 GB)
 #   h  gpu          (--gpu) #[ignore]-testerna gpu_live_granite och gpu_live_svg;
 #                   utan NVIDIA-GPU: "skipped (no GPU)"
+#   i  cpu-models   (--cpu-models) profilen cpu-vlm med riktig Granite 500M på CPU
+#                   (granite-cpu): pytest-steget och avbilden, evaluate på korpusen där
+#                   alla frågor utom VLM-dokumentets måste träffa (1.0), page=1/page=2 i
+#                   skannat-avtal.pdf.md (route vlm), invarianter. Långsamt (~5 min),
+#                   kräver volymen docmirror_models (fetch-models)
 #
 # Allt körs i ett eget compose-projekt (docmirror-rc-<pid>) med temporära kataloger;
 # containrar, nätverk, volymer och arbetskataloger tas bort vid avslut (trap). Kvar
@@ -26,12 +31,13 @@
 #
 # Användning:
 #   scripts/release-check.sh [--allow-dirty] [--with-svg-worker] [--gpu]
-#                            [--update-reports] [--keep] [--verbose]
+#                            [--cpu-models] [--update-reports] [--keep] [--verbose]
 #
 #   --allow-dirty      ändrad arbetskopia ger varning i stället för fel
 #   --with-svg-worker  bygg även svg-worker-avbilden (långsamt, stort)
 #   --gpu              kör GPU-testerna (hoppas över med "skipped (no GPU)" utan GPU)
-#   --update-reports   kopiera de genererade rapporterna (cpu och mock) till reports/
+#   --cpu-models       kör steg i (Granite på CPU, profilen cpu-vlm; långsamt)
+#   --update-reports   kopiera de genererade rapporterna (cpu, mock, cpu-vlm) till reports/
 #   --keep             behåll arbetskatalogen (SRC/DST/state) för felsökning
 #   --verbose          visa stegens utdata direkt (annars bara i loggfilerna)
 
@@ -46,6 +52,7 @@ export MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 allow_dirty=0
 with_svg_worker=0
 want_gpu=0
+want_cpu_models=0
 update_reports=0
 keep=0
 verbose=0
@@ -59,6 +66,7 @@ for arg in "$@"; do
         --allow-dirty) allow_dirty=1 ;;
         --with-svg-worker) with_svg_worker=1 ;;
         --gpu) want_gpu=1 ;;
+        --cpu-models) want_cpu_models=1 ;;
         --update-reports) update_reports=1 ;;
         --keep) keep=1 ;;
         --verbose) verbose=1 ;;
@@ -152,6 +160,10 @@ x-rc: &rc
 services:
   docmirror-cpu: *rc
   docmirror-mock: *rc
+  docmirror-cpu-vlm: *rc
+  granite-cpu:
+    image: docmirror-granite-cpu:release
+    pull_policy: never
   mock-granite:
     image: docmirror-mock-openai:release
     pull_policy: never
@@ -166,7 +178,7 @@ volumes:
     external: true
     name: docmirror_cargo-target
 EOF
-    if [ "$want_gpu" -eq 1 ]; then
+    if [ "$want_gpu" -eq 1 ] || [ "$want_cpu_models" -eq 1 ]; then
         cat >> "$override" <<'EOF'
   models:
     external: true
@@ -186,7 +198,7 @@ cleanup() {
     if [ "$compose_used" -eq 1 ]; then
         info "cleaning up compose project $project"
         docker compose -p "$project" -f compose.yaml -f "$(host_path "$override")" \
-            --profile dev --profile mock --profile cpu --profile gpu \
+            --profile dev --profile mock --profile cpu --profile gpu --profile cpu-vlm \
             down -v --remove-orphans >/dev/null 2>&1 || true
     fi
     for c in $created_containers; do
@@ -262,11 +274,16 @@ step_git() {
 }
 
 step_compose() {
-    for p in gpu cpu mock docling-py fetch-models dev; do
+    for p in gpu cpu mock docling-py fetch-models dev cpu-vlm cpu-svg cpu-vlm-vllm remote; do
         echo "docker compose --profile $p config -q"
         docker compose --profile "$p" config -q || { err "compose config invalid for profile $p"; return 1; }
     done
-    note "6 profiles valid"
+    for combo in "cpu-vlm cpu-svg" "cpu-vlm-vllm cpu-svg"; do
+        set -- $combo
+        echo "docker compose --profile $1 --profile $2 config -q"
+        docker compose --profile "$1" --profile "$2" config -q || { err "compose config invalid for profiles $combo"; return 1; }
+    done
+    note "10 profiles + 2 combinations valid"
 }
 
 step_build() {
@@ -423,6 +440,51 @@ step_gpu() {
     note "gpu_live_granite + gpu_live_svg"
 }
 
+# Granite Docling V2 500M på CPU (profilen cpu-vlm, WP10). Frågorna om VLM-dokumentet
+# (skannat-avtal.pdf) får missa (modellkvalitet), alla andra måste träffa; VLM-dokumentet
+# ska ha gått VLM-vägen med page=1 och page=2.
+step_cpu_models() {
+    docker volume inspect docmirror_models >/dev/null 2>&1 \
+        || { err "volume docmirror_models missing: run 'docker compose --profile fetch-models run --rm fetch-models' first"; return 1; }
+    echo "docker build granite-cpu --target test (pytest)"
+    docker build -f docker/granite-cpu.Dockerfile --target test docker \
+        || { err "granite-cpu tests failed"; return 1; }
+    echo "docker build granite-cpu -t docmirror-granite-cpu:release"
+    docker build -f docker/granite-cpu.Dockerfile --target runtime -t docmirror-granite-cpu:release docker \
+        || { err "granite-cpu build failed"; return 1; }
+    # Mockarna från steg d/f har samma nätverksalias (granite-vlm, svg-worker); annars
+    # fördelar DNS anropen mellan mock och granite-cpu.
+    dc --profile mock --profile dev rm -sf mock-granite mock-svg docling >/dev/null 2>&1 || true
+    scen=$(new_scenario cpu-vlm) || { err "cannot prepare scenario"; return 1; }
+    echo "evaluate (cpu-vlm)"
+    run_docmirror cpu-vlm docmirror-cpu-vlm "$scen" evaluate /src /dst \
+        --questions /config/questions.jsonl --report-dir /reports --report-label cpu-vlm \
+        --note "Profilen cpu-vlm (scripts/release-check.sh --cpu-models): riktig Granite Docling V2 500M på CPU (granite-cpu, transformers 5.23.0, bf16), sida för sida via docling-rs-serve; native-vägen med Tesseract swe; ingen SVG. Tiderna gäller CPU på maskinen som körde release-kontrollen (Docker)." \
+        > "$scen/evaluate.out" || { cat "$scen/evaluate.out"; err "evaluate (cpu-vlm) failed"; return 1; }
+    grep '^{"evaluate"' "$scen/evaluate.out"
+    report=$(ls "$scen"/reports/*.md 2>/dev/null | head -n 1)
+    [ -n "$report" ] || { err "no evaluate report"; return 1; }
+    rows=$(grep -E '^\| q[0-9]+ \|' "$report")
+    non_vlm_misses=$(printf '%s\n' "$rows" | grep -v 'skannat-avtal.pdf' | grep -v '| träff |')
+    if [ -n "$non_vlm_misses" ]; then
+        printf '%s\n' "$non_vlm_misses"
+        err "questions outside the VLM document missed (cpu-vlm)"
+        return 1
+    fi
+    vlm_total=$(printf '%s\n' "$rows" | grep -c 'skannat-avtal.pdf')
+    vlm_hits=$(printf '%s\n' "$rows" | grep 'skannat-avtal.pdf' | grep -c '| träff |')
+    md="$scen/dst/avtal/skannat-avtal.pdf.md"
+    [ -f "$md" ] || { err "missing $md"; return 1; }
+    grep -q '^route: "vlm"' "$md" || { err "skannat-avtal.pdf did not go the VLM route"; return 1; }
+    for p in 1 2; do
+        grep -q "^<!-- docmirror:loc page=$p -->" "$md" || { err "skannat-avtal.pdf.md lacks page=$p"; return 1; }
+    done
+    if grep -q 'VLM-MOCK' "$md"; then err "mock answered instead of granite-cpu"; return 1; fi
+    run_docmirror cpu-vlm docmirror-cpu-vlm "$scen" check /dst || { err "DST invariants violated (cpu-vlm)"; return 1; }
+    mkdir -p "$tmp/reports/cpu-vlm" && cp -R "$scen/reports/." "$tmp/reports/cpu-vlm/"
+    note "non-VLM questions all hit, VLM questions $vlm_hits/$vlm_total, page=1/2 in VLM doc, invariants ok"
+}
+
 # ---------------------------------------------------------------------------
 # Körning och sammanfattning
 
@@ -469,7 +531,7 @@ total_start=$(now)
 info "version $version, project $project, temp $tmp"
 
 run_step a "git: clean tree, Cargo.lock committed" step_git
-run_step b "compose config -q (6 profiles)" step_compose
+run_step b "compose config -q (10 profiles, 2 combinations)" step_compose
 run_step c "docker build lint/test/runtime/mock-openai + image checks" step_build
 run_step d "itest (docling_live) + itest-mock" step_itest
 run_step e "e2e cpu: evaluate 1.0, 2nd run 0, --force, check" step_e2e_cpu
@@ -488,13 +550,19 @@ elif has_gpu; then
 else
     skip_step h "GPU live tests (gpu_live_granite, gpu_live_svg)" "skipped (no GPU)" "no NVIDIA runtime/GPU found"
 fi
+if [ "$want_cpu_models" -eq 1 ]; then
+    run_step i "e2e cpu-vlm: Granite 500M on CPU, page markers" step_cpu_models
+else
+    skip_step i "e2e cpu-vlm: Granite 500M on CPU, page markers" "skipped" "not requested (--cpu-models)"
+fi
 
 total=$(( $(now) - total_start ))
 if [ -z "$failed_step" ]; then overall="PASS"; else overall="FAIL (step $failed_step)"; fi
 
 if [ "$update_reports" -eq 1 ] && [ -z "$failed_step" ]; then
     # En rapport med samma namn (samma dag) ersätts helt, även bildkatalogen.
-    for kind in cpu mock; do
+    for kind in cpu mock cpu-vlm; do
+        [ -d "$tmp/reports/$kind" ] || continue
         for md in "$tmp/reports/$kind"/*.md; do
             [ -f "$md" ] || continue
             stem=$(basename "$md" .md)
