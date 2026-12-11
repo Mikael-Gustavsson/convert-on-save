@@ -3,7 +3,8 @@
 //! Underkommandon:
 //!
 //! - `convert SRC DST`: speglar källträdet till målträdet ([`crate::pipeline`]). Slutkod
-//!   0 utan fel, 2 om någon fil misslyckades, 1 vid fel som avbröt körningen.
+//!   0 utan fel, 2 om någon fil misslyckades, 130 om SIGTERM/SIGINT avbröt körningen
+//!   (efter kontrollpunkt), 1 vid fel som avbröt körningen.
 //! - `evaluate SRC DST`: kör `convert` per kombination av backend och modell, mäter och
 //!   skriver en rapport till `<state_dir>/reports/` ([`crate::evaluate`]). Slutkod 0 även
 //!   när frågor missar, 1 vid fatalt fel, 3 under `--fail-under`.
@@ -198,6 +199,11 @@ pub struct ConvertArgs {
     #[arg(long)]
     pub prune: bool,
 
+    /// Kasta en journal i state_dir som hör till ett annat DST i stället för att
+    /// avbryta (en state-volym per DST; se README).
+    #[arg(long)]
+    pub discard_journal: bool,
+
     /// Överstyrningar av konfigurationen.
     #[command(flatten)]
     pub overrides: OverrideArgs,
@@ -391,6 +397,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 force: args.force,
                 force_svg: args.force_svg,
                 prune: args.prune,
+                discard_journal: args.discard_journal,
             };
             let summary = pipeline::run_blocking(&opts, &config, &default_services(&config)?)?;
             match log_format {
@@ -495,6 +502,7 @@ mod tests {
             "--force",
             "--force-svg",
             "--prune",
+            "--discard-journal",
             "--include-hidden",
             "--source-url-base",
             "file://filserver.example/projekt/",
@@ -512,7 +520,7 @@ mod tests {
             panic!("expected convert");
         };
         assert_eq!(a.src, "file:///src/avtal");
-        assert!(a.dry_run && a.force && a.force_svg && a.prune);
+        assert!(a.dry_run && a.force && a.force_svg && a.prune && a.discard_journal);
         let o = a.overrides.to_overrides();
         assert_eq!(o.model, Some(VlmModel::B2));
         assert!(o.no_vlm && !o.no_svg && o.include_hidden);

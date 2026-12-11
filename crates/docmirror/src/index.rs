@@ -26,10 +26,10 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub use id::{ALPHABET, Id, IdError};
-pub use journal::{JOURNAL_FILE, Journal, JournalOp, JournalRead, ReplayStats};
+pub use journal::{JOURNAL_FILE, Journal, JournalOp, JournalOwner, JournalRead, ReplayStats};
 pub use record::{
     AssetKind, AssetMode, AssetRecord, AssetStatus, DocRecord, DocStatus, META_KEY, MetaRecord,
-    Record, Route, SCHEMA_VERSION, TOOL_NAME, format_timestamp,
+    Record, Route, SCHEMA_VERSION, TOOL_NAME, format_mtime, format_timestamp,
 };
 
 use crate::fsio;
@@ -106,6 +106,34 @@ pub enum IndexError {
         /// Antal dokument som refererar det.
         refs: usize,
     },
+    /// Journalen i `state_dir` hör till ett annat `DST` (granskningsfix 4).
+    #[error(
+        "journal {path} belongs to another target (journal dst_id {journal}, this target has dst_id {target}); use one state directory (volume) per DST, or run convert with --discard-journal to drop the foreign journal"
+    )]
+    ForeignJournal {
+        /// Journalens sökväg.
+        path: PathBuf,
+        /// Journalens `dst_id`.
+        journal: String,
+        /// Målträdets `dst_id`.
+        target: String,
+    },
+}
+
+impl IndexError {
+    /// Sant för fel som gör `DST`, indexet eller journalen oanvändbara (I/O, tolkning,
+    /// främmande journal); falskt för en enskild post som bryter mot invarianterna (de
+    /// behandlas som fel i en fil, granskningsfix 2).
+    pub fn is_fatal(&self) -> bool {
+        matches!(
+            self,
+            Self::Io { .. }
+                | Self::Parse { .. }
+                | Self::UnsupportedSchema { .. }
+                | Self::MissingMeta
+                | Self::ForeignJournal { .. }
+        )
+    }
 }
 
 impl IndexError {
@@ -332,6 +360,32 @@ impl Index {
         self.apply_record(record, true)
     }
 
+    /// Kontrollerar att `doc` kan läggas in strikt när en annan post som äger samma `md`
+    /// tas bort först (som när pipelinen journalför ett dokument). Ändrar ingenting.
+    pub fn check_doc(&self, doc: &DocRecord) -> Result<(), IndexError> {
+        if !paths::is_safe_relative(&doc.md) {
+            return Err(IndexError::UnsafePath {
+                key: doc.key.to_string(),
+                path: doc.md.clone(),
+            });
+        }
+        if self.assets.contains_key(&doc.key) {
+            return Err(IndexError::DuplicateKey(doc.key.to_string()));
+        }
+        if let Some(existing) = self
+            .by_source
+            .get(&doc.source_path)
+            .copied()
+            .filter(|o| *o != doc.key)
+        {
+            return Err(IndexError::DuplicateSourcePath {
+                path: doc.source_path.clone(),
+                existing,
+            });
+        }
+        Ok(())
+    }
+
     /// Tar bort posten med nyckel `key` (strikt: okänd nyckel eller asset som fortfarande
     /// refereras ger fel). Returnerar den borttagna posten.
     pub fn remove(&mut self, key: &str) -> Result<Record, IndexError> {
@@ -552,6 +606,16 @@ pub struct OpenReport {
     pub replayed: usize,
     /// Sant om journalens sista rad var avbruten och ignorerades.
     pub torn_tail: bool,
+    /// Antal operationer i en främmande journal som kastades (`--discard-journal`).
+    pub discarded: usize,
+}
+
+/// Val för [`IndexStore::open_with`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OpenOptions {
+    /// Kasta en journal som hör till ett annat `DST` i stället för att avbryta
+    /// (`--discard-journal`).
+    pub discard_foreign_journal: bool,
 }
 
 /// Indexet tillsammans med journalen: varje ändring tillämpas på minnesbilden och
@@ -568,24 +632,96 @@ pub struct IndexStore {
     journal: Journal,
 }
 
+/// Avgör om en läst journal får spelas upp i `index` (granskningsfix 4). `Ok(true)`:
+/// spela upp; `Ok(false)`: främmande journal som ska kastas (`discard`); annars
+/// [`IndexError::ForeignJournal`].
+pub fn journal_replay_allowed(
+    index: &Index,
+    read: &JournalRead,
+    journal_path: &Path,
+    discard: bool,
+) -> Result<bool, IndexError> {
+    match read.owner(index.meta().dst_id.as_deref()) {
+        JournalOwner::Empty | JournalOwner::Same | JournalOwner::Legacy => Ok(true),
+        JournalOwner::Foreign { journal } if discard => {
+            tracing::warn!(
+                path = %journal_path.display(),
+                journal_dst_id = journal.as_deref().unwrap_or(""),
+                dst_id = index.meta().dst_id.as_deref().unwrap_or(""),
+                ops = read.ops.len(),
+                "discarding journal that belongs to another target (--discard-journal)"
+            );
+            Ok(false)
+        }
+        JournalOwner::Foreign { journal } => Err(IndexError::ForeignJournal {
+            path: journal_path.to_path_buf(),
+            journal: journal.unwrap_or_else(|| "(none)".to_owned()),
+            target: index
+                .meta()
+                .dst_id
+                .clone()
+                .unwrap_or_else(|| "(none)".to_owned()),
+        }),
+    }
+}
+
 impl IndexStore {
     /// Läser `DST/_index.jsonl`, spelar upp journalen i `state_dir` ovanpå den och
-    /// öppnar journalen för nya operationer (en avbruten sista rad tas bort).
+    /// öppnar journalen för nya operationer (en avbruten sista rad tas bort). En journal
+    /// som hör till ett annat `DST` ger [`IndexError::ForeignJournal`].
     pub fn open(dst: &Path, state_dir: &Path) -> Result<(Self, OpenReport), IndexError> {
+        Self::open_with(dst, state_dir, OpenOptions::default())
+    }
+
+    /// Som [`IndexStore::open`], med val.
+    ///
+    /// Saknar `DST` ett `dst_id` får det ett nytt, och `_index.jsonl` skrivs direkt (efter
+    /// en eventuell uppspelning), innan journalen får ett huvud med id:t. Därmed har ett
+    /// `DST` alltid sitt id på disk när en journal pekar på det.
+    pub fn open_with(
+        dst: &Path,
+        state_dir: &Path,
+        options: OpenOptions,
+    ) -> Result<(Self, OpenReport), IndexError> {
         let mut index = Index::load(dst)?;
         let journal_path = Journal::file_path(state_dir);
-        let stats = journal::replay(&journal_path, &mut index)?;
-        let journal = Journal::open(state_dir)?;
+        let read = Journal::read(&journal_path)?;
+        let mut report = OpenReport {
+            torn_tail: read.torn_tail,
+            ..OpenReport::default()
+        };
+        if journal_replay_allowed(
+            &index,
+            &read,
+            &journal_path,
+            options.discard_foreign_journal,
+        )? {
+            report.replayed = journal::replay_read(&read, &mut index)?.applied;
+        } else {
+            report.discarded = read.ops.len();
+        }
+        let dst_id = match index.meta.dst_id.clone() {
+            Some(id) => id,
+            None => {
+                // Nytt id: skriv snapshot (med en ev. uppspelad journal utan huvud) innan
+                // journalen töms och får ett huvud med id:t.
+                let id = Id::generate()
+                    .map_err(|e| IndexError::io(dst, io::Error::other(e.to_string())))?
+                    .to_string();
+                index.meta.dst_id = Some(id.clone());
+                fs::create_dir_all(dst).map_err(|e| IndexError::io(dst, e))?;
+                index.write_snapshot(dst, &format_timestamp(std::time::SystemTime::now()))?;
+                id
+            }
+        };
+        let journal = Journal::open(state_dir, &dst_id)?;
         Ok((
             Self {
                 dst: dst.to_path_buf(),
                 index,
                 journal,
             },
-            OpenReport {
-                replayed: stats.applied,
-                torn_tail: stats.torn_tail,
-            },
+            report,
         ))
     }
 

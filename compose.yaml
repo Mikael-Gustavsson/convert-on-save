@@ -38,6 +38,13 @@ x-docmirror: &docmirror
   # en katalog som inte finns och `run` avbryts ("bind source path does not exist").
   # (`${VAR:?}` går inte, eftersom compose då fallerar även för profilen dev.)
   read_only: true
+  # tini som PID 1 vidarebefordrar SIGTERM/SIGINT; docmirror slutar då schemalägga nya
+  # filer, låter pågående bli klara (shutdown_grace_secs, 60 s), skriver kontrollpunkt
+  # och avslutar med 130. stop_grace_period måste vara längre än shutdown_grace_secs.
+  init: true
+  stop_grace_period: 90s
+  # En state-volym per DST: journalen hör till ett DST (dst_id) och en främmande journal
+  # avvisas (--discard-journal kastar den). Byt volym, eller DST_PATH och volym ihop.
   volumes:
     - type: bind
       source: ${SRC_PATH:-./.unset-src-path}

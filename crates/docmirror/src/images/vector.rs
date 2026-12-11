@@ -19,8 +19,10 @@
 //!    samma bild behålls (vid `--force-svg` och ändrade `svg_params`).
 //! 6. Misslyckat: originalrastret (`mode: raster`, `status: vector_failed`, dokumentet
 //!    `partial`). Ett ogiltigt modellsvar sparar `svg_params` i posten (samma
-//!    parametrar försöks inte igen); fel i anropet (tjänsten nås inte, tidsgräns, 5xx)
-//!    gör det inte, så att bilden försöks igen nästa gång dokumentet konverteras.
+//!    parametrar försöks inte igen), även i ett befintligt raster för samma bild
+//!    (granskningsfix 10); fel i anropet (tjänsten nås inte, tidsgräns, 5xx efter
+//!    omförsök) gör det inte, utan sätter [`ProcessedImage::needs_retry`], så att
+//!    dokumentet konverteras om nästa körning (granskningsfix 5).
 //!
 //! Samma bild (SHA-256) behandlas av en uppgift i taget (lås per bild), så att två
 //! dokument med samma diagram inte båda anropar `svg-worker`.
@@ -160,6 +162,11 @@ impl SvgProcessor {
                     // Ett 4xx (t.ex. för lång kontext) blir detsamma igen.
                     return Err(Failure::Invalid(format!("HTTP {status}: {message}")));
                 }
+                Err(e @ SvgClientError::TooLarge { .. }) => {
+                    // Ett för stort svar är ett ogiltigt modellsvar, inget transportfel.
+                    tracing::warn!(attempt = attempt + 1, temperature, error = %e, "svg-worker response too large");
+                    last = Failure::Invalid(e.to_string());
+                }
                 Err(e) => return Err(Failure::Transport(e.to_string())),
             }
         }
@@ -224,6 +231,7 @@ impl SvgProcessor {
                     asset: Some(existing),
                     status: ImageStatus::Stored { reused: true },
                     vector_failed: None,
+                    needs_retry: false,
                 });
             }
             keep_id = Some(existing.key);
@@ -268,9 +276,9 @@ impl SvgProcessor {
         let (svg, temperature) = match result {
             Ok(ok) => ok,
             Err(failure) => {
-                let (reason, params) = match failure {
-                    Failure::Invalid(r) => (r, Some(self.params.clone())),
-                    Failure::Transport(r) => (r, None),
+                let (reason, params, retry) = match failure {
+                    Failure::Invalid(r) => (r, Some(self.params.clone()), false),
+                    Failure::Transport(r) => (r, None, true),
                 };
                 tracing::warn!(
                     source_path = ctx.source_path,
@@ -286,7 +294,12 @@ impl SvgProcessor {
                         svg_params: params,
                     },
                 )?;
-                out.vector_failed = Some(format!("SVG kunde inte skapas: {reason}"));
+                out.vector_failed = Some(if retry {
+                    format!("SVG kunde inte skapas (försöks igen nästa körning): {reason}")
+                } else {
+                    format!("SVG kunde inte skapas: {reason}")
+                });
+                out.needs_retry = retry;
                 return Ok(out);
             }
         };
@@ -335,6 +348,7 @@ impl SvgProcessor {
                 asset: Some(canonical),
                 status: ImageStatus::Stored { reused: true },
                 vector_failed: None,
+                needs_retry: false,
             });
         }
         Ok(ProcessedImage {
@@ -342,6 +356,7 @@ impl SvgProcessor {
             link_target_path: Some(path),
             status: ImageStatus::Stored { reused: false },
             vector_failed: None,
+            needs_retry: false,
         })
     }
 }

@@ -24,14 +24,18 @@ serde_json = "1.0"
 sha2 = "0.11"
 unicode-normalization = "0.1"
 tempfile = "3"
-# Asynkron körning av konverteringarna (WP4); time (backoff) och sync (semafor) i WP5.
-tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync"] }
+# Asynkron körning av konverteringarna (WP4); time (backoff) och sync (semafor) i WP5;
+# signal (SIGTERM/SIGINT, granskningsfix 9; drar in signal-hook-registry, MIT/Apache-2.0).
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "signal"] }
 # HTTP-klient (WP5): bara rustls med ring (ingen OpenSSL, ingen aws-lc), multipart.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "multipart"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # Uppdelning av flersidig TIFF (WP5): rena Rust-avkodare, bara de komprimeringar som behövs.
 tiff = { version = "0.11", default-features = false, features = ["fax", "lzw", "deflate"] }
 png = "0.18"
+# Delade byte-buffertar (granskningsfix 14): begäranskroppar klonas inte per omförsök och
+# svar läses med en övre gräns. Finns redan i trädet via reqwest/hyper.
+bytes = "1"
 # Avkodning, EXIF-orientering och skalning för klassificering och SVG-förbehandling (WP7);
 # bara rena Rust-kodekar, ingen rayon.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff"] }

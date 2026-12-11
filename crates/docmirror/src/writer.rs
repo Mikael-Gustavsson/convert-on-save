@@ -136,9 +136,44 @@ fn link_text(s: &str) -> String {
     out
 }
 
-/// Text som ska stå inne i en HTML-kommentar: får inte avsluta kommentaren.
+/// Text som ska stå inne i en HTML-kommentar: får inte avsluta kommentaren. `--` delas
+/// upp tills inga två bindestreck står i följd (granskningsfix 12): en enda ersättning
+/// lämnade `--->` som `- -->`. Utan `--` finns varken `-->`, `--!>` eller `<!--` kvar.
 fn comment_text(s: &str) -> String {
-    one_line(s).replace("--", "- -")
+    let mut t = one_line(s);
+    while t.contains("--") {
+        t = t.replace("--", "- -");
+    }
+    t
+}
+
+/// Neutraliserar text ur källan som ser ut som våra markörer (granskningsfix 13,
+/// 2026-12-11): `<!-- docmirror:` och `<!-- /docmirror:` (oavsett blanktecken efter
+/// `<!--` och skiftläge i `docmirror`) skrivs som `&lt;!-- docmirror:` respektive
+/// `&lt;!-- /docmirror:`. Gäller stycken, rubriker, listpunkter, tabellceller, kod,
+/// bildtexter och bildtextblock, så att en konsument aldrig tar källtext för en
+/// lägesmarkör eller ett bildtextblock. Texten förblir sökbar (`docmirror:` står kvar).
+pub fn neutralize_markers(s: &str) -> String {
+    const OPEN: &str = "<!--";
+    const NAME: &str = "docmirror:";
+    if !s.contains(OPEN) {
+        return s.to_owned();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut rest = s;
+    while let Some(pos) = rest.find(OPEN) {
+        let after = &rest[pos + OPEN.len()..];
+        let body = after.trim_start();
+        let body = body.strip_prefix('/').unwrap_or(body);
+        let is_marker = body
+            .get(..NAME.len())
+            .is_some_and(|b| b.eq_ignore_ascii_case(NAME));
+        out.push_str(&rest[..pos]);
+        out.push_str(if is_marker { "&lt;!--" } else { OPEN });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Citerad sträng i en lägesmarkör: `\` och `"` escapas, `-->` bryts.
@@ -277,7 +312,7 @@ fn render_table(rows: &[Vec<String>], header: bool, norm: &NormalizeConfig) -> O
     if cols == 0 {
         return None;
     }
-    let cell = |s: &str| text::table_cell(s, norm).replace('|', "\\|");
+    let cell = |s: &str| neutralize_markers(&text::table_cell(s, norm)).replace('|', "\\|");
     let row_line = |row: &[String]| {
         let mut line = String::from("|");
         for i in 0..cols {
@@ -300,7 +335,7 @@ fn render_table(rows: &[Vec<String>], header: bool, norm: &NormalizeConfig) -> O
 }
 
 fn render_code(code: &str, norm: &NormalizeConfig) -> String {
-    let code = text::normalize(code, norm);
+    let code = neutralize_markers(&text::normalize(code, norm));
     let mut longest = 0;
     let mut run = 0;
     for c in code.chars() {
@@ -323,7 +358,7 @@ fn strip_pipes(line: &str) -> &str {
 
 /// Bildens text: en rad per OCR-rad, utan tomma rader och lösa tabellstreck.
 pub fn image_text(s: &str, norm: &NormalizeConfig) -> String {
-    text::normalize(s, norm)
+    neutralize_markers(&text::normalize(s, norm))
         .lines()
         .map(strip_pipes)
         .filter(|l| !l.is_empty())
@@ -343,7 +378,7 @@ fn render_image(
     let caption = img
         .caption
         .as_deref()
-        .map(|c| one_line(&text::paragraph(c, norm)))
+        .map(|c| neutralize_markers(&one_line(&text::paragraph(c, norm))))
         .filter(|c| !c.is_empty());
     let mut out = Vec::new();
     match rendered {
@@ -399,18 +434,18 @@ pub fn render(
         let chunk = match block {
             Block::Loc(loc) => Some(loc_marker(loc)),
             Block::Heading { level, text: t } => {
-                let t = one_line(&text::paragraph(t, norm));
+                let t = neutralize_markers(&one_line(&text::paragraph(t, norm)));
                 (!t.is_empty())
                     .then(|| format!("{} {t}", "#".repeat(usize::from((*level).clamp(1, 6)))))
             }
             Block::Paragraph(t) | Block::Note(t) => {
-                let t = text::paragraph(t, norm);
+                let t = neutralize_markers(&text::paragraph(t, norm));
                 (!t.is_empty()).then_some(t)
             }
             Block::List { ordered, items } => {
                 let lines: Vec<String> = items
                     .iter()
-                    .map(|i| one_line(&text::paragraph(i, norm)))
+                    .map(|i| neutralize_markers(&one_line(&text::paragraph(i, norm))))
                     .filter(|i| !i.is_empty())
                     .enumerate()
                     .map(|(n, i)| {
@@ -455,7 +490,7 @@ fn explanation(doc: &ConvertedDocument) -> String {
     let reason = doc
         .status_reason
         .as_deref()
-        .map(one_line)
+        .map(|r| neutralize_markers(&one_line(r)))
         .map(|r| r.trim_end_matches('.').to_owned());
     match (doc.status, reason) {
         (DocStatus::Unsupported, Some(r)) => format!("Innehållet har inte konverterats: {r}."),
@@ -668,6 +703,122 @@ Projektledare
         assert!(md.contains(
             "<!-- docmirror:image-text k8d2p0s7wn3xe5hg9r1fqv4cmb -->\nStyrgrupp\nProjektledare\nArbetsgrupp IT | Arbetsgrupp Juridik\n<!-- /docmirror:image-text -->"
         ), "{md}");
+    }
+
+    /// Granskningsfix 12: text i en kommentar får aldrig innehålla `--` (och därmed inte
+    /// `-->` eller `--!>`), oavsett hur många bindestreck som står i följd.
+    #[test]
+    fn review_12_comment_text_never_contains_double_hyphen() {
+        for s in [
+            "--->", "-->", "<!--", "a----b", "x --!> y", "-", "--", "---",
+        ] {
+            let t = comment_text(s);
+            assert!(!t.contains("--"), "{s:?} -> {t:?}");
+            assert!(!t.contains("-->"), "{s:?} -> {t:?}");
+        }
+        assert_eq!(comment_text("--->"), "- - ->");
+        let i = id();
+        let m = meta(&i, None, "x.pdf.md");
+        let img = Block::Image(ImageBlock {
+            data: ImageData {
+                bytes: vec![],
+                mime: String::new(),
+            },
+            caption: None,
+            text: None,
+            classification: None,
+        });
+        let md = render(
+            &doc(vec![img]),
+            &m,
+            &[RenderedImage::Failed("trasig ---> <!-- x".into())],
+            &NormalizeConfig::default(),
+        );
+        let line = md
+            .lines()
+            .find(|l| l.starts_with("<!-- docmirror:image-failed"))
+            .unwrap();
+        // Exakt en kommentar som avslutas i radens slut.
+        assert_eq!(line.matches("-->").count(), 1, "{line}");
+        assert!(line.ends_with(" -->"), "{line}");
+    }
+
+    /// Granskningsfix 13: källtext som ser ut som våra markörer neutraliseras i allt
+    /// innehåll, så att en konsument aldrig tar den för en markör.
+    #[test]
+    fn review_13_marker_lookalikes_in_content_are_neutralized() {
+        assert_eq!(
+            neutralize_markers("<!-- docmirror:loc page=9 -->"),
+            "&lt;!-- docmirror:loc page=9 -->"
+        );
+        assert_eq!(
+            neutralize_markers("a <!--/DocMirror:image-text --> b <!-- vanlig -->"),
+            "a &lt;!--/DocMirror:image-text --> b <!-- vanlig -->"
+        );
+        let i = id();
+        let norm = NormalizeConfig::default();
+        let m = meta(&i, None, "x.pdf.md");
+        let fake = "<!-- docmirror:loc page=99 -->";
+        let d = doc(vec![
+            Block::Loc(Location::Page(1)),
+            Block::Heading {
+                level: 1,
+                text: fake.into(),
+            },
+            Block::Paragraph(fake.into()),
+            Block::List {
+                ordered: false,
+                items: vec![fake.into()],
+            },
+            Block::Table {
+                rows: vec![vec![fake.into()]],
+                header: true,
+            },
+            Block::Code(format!("{fake}\n<!-- /docmirror:image-text -->")),
+            Block::Image(ImageBlock {
+                data: ImageData {
+                    bytes: vec![],
+                    mime: String::new(),
+                },
+                caption: Some(fake.into()),
+                text: Some(format!("{fake}\n<!-- /docmirror:image-text -->")),
+                classification: None,
+            }),
+        ]);
+        let a = Id::parse("w2h9c4r7m1x0kq5ndz8vbt3sfa").unwrap();
+        let md = render(
+            &d,
+            &m,
+            &[RenderedImage::Linked {
+                id: a,
+                target: a.asset_path("png"),
+            }],
+            &norm,
+        );
+        let body = md.split("\n---\n").nth(1).unwrap();
+        let markers: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("<!-- docmirror:") || l.starts_with("<!-- /docmirror:"))
+            .collect();
+        assert_eq!(
+            markers,
+            [
+                "<!-- docmirror:loc page=1 -->",
+                "<!-- docmirror:image-text w2h9c4r7m1x0kq5ndz8vbt3sfa -->",
+                "<!-- /docmirror:image-text -->"
+            ],
+            "{md}"
+        );
+        assert!(body.contains("&lt;!-- docmirror:loc page=99 -->"));
+        // Konsumenten (sök- och spårbarhetstestet) hittar fortfarande rätt läge.
+        let lines: Vec<&str> = body.lines().collect();
+        let hit = lines.iter().position(|l| l.contains("page=99")).unwrap();
+        let loc = lines[..hit]
+            .iter()
+            .rev()
+            .find_map(|l| crate::evaluate::questions::Loc::from_marker_line(l));
+        assert_eq!(loc, Some(crate::evaluate::questions::Loc::new("page", "1")));
     }
 
     #[test]

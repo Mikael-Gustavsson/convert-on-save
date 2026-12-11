@@ -118,6 +118,14 @@ Undantag: `exclude = ["känsligt/**"]` i `config.toml`, eller en fil `.docmirror
 katalog (hela katalogen hoppas över). Undantagna filer får ingen `.md`, och tidigare utdata
 för dem tas bort.
 
+Mönster och sökvägar jämförs i Unicode NFC och (standard, `exclude_case_insensitive = true`)
+skiftlägesokänsligt. Ett reserverat namn i källroten (`_assets`, `_index.jsonl`) som är
+undantaget stoppar inte körningen.
+
+**Storleksgräns:** källfiler större än `max_file_size` (standard 512 MiB) konverteras inte.
+De får en `.md` med status `unsupported` och orsaken "filen är större än max_file_size".
+Svar från Docling begränsas av `docling.max_response_bytes` (256 MiB).
+
 ## Profiler
 
 | Profil | Kommando | Innehåll |
@@ -150,7 +158,8 @@ WorkingDirectory=/opt/convert-on-save
 ExecStart=/usr/bin/docker compose --profile cpu run --rm docmirror-cpu convert /src /dst --prune
 ExecStartPost=/usr/bin/docker compose --profile cpu down
 # Slutkod 2 = enstaka filer misslyckades; de försöks igen nästa natt.
-SuccessExitStatus=2
+# 130 = avbruten av SIGTERM/SIGINT efter kontrollpunkt; resten tas nästa körning.
+SuccessExitStatus=2 130
 ```
 
 `/etc/systemd/system/docmirror.timer`
@@ -186,6 +195,21 @@ Register-ScheduledTask -TaskName "docmirror" -Action $action -Trigger $trigger `
 
 Docker Desktop måste vara igång för användaren som kör uppgiften. Körloggar
 (`run-<tid>.jsonl`) och journal ligger i volymen `state` (`/state`), aldrig i `DST`.
+
+**En state-volym per `DST`.** Journalen i `state` hör till ett bestämt `DST` (`dst_id` i
+`_index.jsonl`). Pekar samma volym på ett annat `DST` avbryts körningen med ett fel; använd
+en egen volym per `DST`, eller `convert --discard-journal` om den gamla journalen ska kastas.
+`state_dir` får inte ligga i `SRC` eller `DST` (kontrolleras på kanoniska sökvägar).
+
+**Signaler.** `docker compose stop` och Ctrl-C skickar SIGTERM/SIGINT (via `init: true`).
+docmirror startar då inga nya filer, låter pågående bli klara inom `shutdown_grace_secs`
+(60 s; compose väntar `stop_grace_period: 90s`), skriver kontrollpunkt och avslutar med
+slutkod 130. Efter SIGKILL eller strömavbrott återställer nästa körning läget från
+journalen och avstämningen.
+
+Kataloger och filer i `SRC` som inte kan läsas listas som varning, och deras utdata
+behålls även med `--prune`. Kan en `.md` inte skrivas (t.ex. för långt namn) listas filen
+som misslyckad (slutkod 2) och försöks igen nästa körning.
 
 ## Utdata
 

@@ -3,51 +3,66 @@
 //! Ordning:
 //!
 //! 1. `SRC` tolkas (sökväg eller `file://`), reserverade namn i `SRC`-roten kontrolleras
-//!    (FR-18) innan något skrivs. `DST` får inte ligga i `SRC` och `state_dir` inte i `DST`.
-//! 2. Indexet öppnas (`_index.jsonl` + journalen i `state_dir`), avstämningen planeras och
-//!    utförs (temporärfiler och föräldralösa assets bort).
+//!    (FR-18; undantagna namn räknas inte) innan något skrivs. Placeringen av `SRC`,
+//!    `DST` och `state_dir` kontrolleras mot de kanoniska sökvägarna ([`check_layout`]).
+//! 2. Indexet öppnas (`_index.jsonl` + journalen i `state_dir`; en journal som hör till
+//!    ett annat `DST` avvisas), avstämningen planeras och utförs (temporärfiler och
+//!    föräldralösa assets bort).
 //! 3. Crawl och målsökvägar med kollisionshantering (`paths::plan_targets`).
-//! 4. Beslut per fil: oförändrad om `doc`-posten har samma storlek och mtime (snabb väg)
-//!    eller samma SHA-256 (långsam väg; då uppdateras bara postens mtime), annars
-//!    konvertering. `--force`, ändrad/saknad `.md`, ändrad målsökväg och tidigare
-//!    `failed` ger alltid konvertering.
+//! 4. Beslut per fil: oförändrad om `doc`-posten har samma storlek och mtime (snabb väg,
+//!    mtime med nanosekunder; inte för filer ändrade inom 2 s före crawlningen) eller
+//!    samma SHA-256 (långsam väg; då uppdateras bara postens mtime), annars konvertering.
+//!    `--force`, ändrad/saknad `.md`, ändrad målsökväg, tidigare `failed` och
+//!    `needs_retry` ger alltid konvertering.
 //! 5. Utdata för undantagna källor (`exclude`, `.docmirror-ignore`) tas alltid bort;
-//!    för försvunna källor bara med `--prune`.
+//!    för försvunna källor bara med `--prune`, och aldrig för källor under en katalog som
+//!    inte kunde läsas.
 //! 6. Konvertering med `--workers` samtidiga uppgifter (tokio): routning, konverterare,
-//!    omroutning (skannat → VLM), bildflöde, rendering och atomisk skrivning av `.md`.
-//!    Varje färdigt dokument journalförs som en batch (assets + doc). Kontrollpunkt var
-//!    `checkpoint_interval`:e fil och vid slutet.
+//!    omroutning (skannat → VLM), bildflöde och rendering. Huvudloopen journalför först
+//!    dokumentets assets, skriver sedan `.md` atomiskt och journalför sist `doc`-posten.
+//!    Kontrollpunkt var `checkpoint_interval`:e fil och vid slutet.
 //! 7. Assets utan referenser tas bort med `--prune`, och alltid om de bara användes av
 //!    undantagna dokument eller om filen saknas.
 //!
 //! Ett fel i en fil ger status `failed` (med orsak i frontmatter och en förklarande rad
-//! i `.md`) och körningen fortsätter. Fel som gör `DST`, indexet eller journalen
-//! oanvändbara avbryter körningen ([`PipelineError`]).
+//! i `.md`) och körningen fortsätter. Kan själva `.md` inte skrivas (för långt namn,
+//! ogiltigt tecken i målsystemet, en fil i vägen) listas filen som misslyckad, ingen
+//! `doc`-post skrivs och filen försöks igen nästa körning. Fel som gör `DST`, indexet
+//! eller journalen oanvändbara avbryter körningen ([`PipelineError`]); kontrollpunkt
+//! skrivs då om det går.
+//!
+//! SIGTERM/SIGINT (granskningsfix 9): inga nya filer schemaläggs, pågående får
+//! `shutdown_grace_secs` på sig, sedan kontrollpunkt och [`Summary::interrupted`]
+//! (slutkod 130).
 //!
 //! Med `--dry-run` läses `SRC`, `DST` och journalen, men inget skrivs; planen returneras
 //! i [`Summary::plan`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
+use std::future::{Future, poll_fn};
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::task::Poll;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
 
 use crate::config::Config;
+use crate::converters::ConvertError;
 use crate::converters::{ConvertOptions, ConverterRegistry, SourceFile};
-use crate::crawler::{self, CrawlEntry, CrawlError, CrawlStats};
+use crate::crawler::{self, CrawlEntry, CrawlError, CrawlStats, Filters};
 use crate::fsio;
 use crate::images::{
     AssetLookup, ImageContext, ImageError, ImageProcessor, ImageStatus, ProcessedImage,
 };
 use crate::index::{
     AssetMode, AssetRecord, DocRecord, DocStatus, Id, Index, IndexError, IndexStore, Journal,
-    JournalOp, format_timestamp, reconcile,
+    JournalOp, OpenOptions, format_mtime, format_timestamp, journal_replay_allowed, reconcile,
 };
 use crate::model::{ConvertedDocument, Route};
 use crate::paths::{self, ASSETS_DIR, MD_EXTENSION, PathError, TargetPath};
@@ -114,6 +129,9 @@ pub struct RunOptions {
     pub force_svg: bool,
     /// Ta bort utdata för källor som inte längre finns och assets utan referenser.
     pub prune: bool,
+    /// Kasta en journal i `state_dir` som hör till ett annat `DST` (`--discard-journal`)
+    /// i stället för att avbryta (granskningsfix 4).
+    pub discard_journal: bool,
 }
 
 /// Konverterare och bildflöde.
@@ -189,6 +207,11 @@ pub struct Summary {
     pub images_per_sec: f64,
     /// Misslyckade filer.
     pub failed: Vec<FailedFile>,
+    /// Kataloger och poster i `SRC` som inte kunde läsas (relativt `SRC`, `""` = roten).
+    /// Utdata under dem skyddades i körningen (granskningsfix 8).
+    pub unreadable: Vec<String>,
+    /// Körningen avbröts av en signal (namnet); slutkod 130 (granskningsfix 9).
+    pub interrupted: Option<String>,
     /// Körloggen.
     pub log_file: Option<PathBuf>,
     /// Planen (bara vid torrkörning): en rad per åtgärd.
@@ -221,9 +244,16 @@ pub struct DocResult {
 }
 
 impl Summary {
-    /// Processens slutkod: 0 utan fel, 2 om någon fil misslyckades.
+    /// Processens slutkod: 0 utan fel, 2 om någon fil misslyckades, 130 om körningen
+    /// avbröts av SIGTERM/SIGINT.
     pub fn exit_code(&self) -> u8 {
-        if self.failed.is_empty() { 0 } else { 2 }
+        if self.interrupted.is_some() {
+            130
+        } else if self.failed.is_empty() {
+            0
+        } else {
+            2
+        }
     }
 
     /// Läsbar sammanfattning (flera rader).
@@ -280,6 +310,21 @@ impl Summary {
                 s.push_str(&format!("  {}: {}\n", f.source_path, f.reason));
             }
         }
+        if !self.unreadable.is_empty() {
+            s.push_str(&format!(
+                "warning: unreadable in source, output kept ({}):\n",
+                self.unreadable.len()
+            ));
+            for u in &self.unreadable {
+                let shown = if u.is_empty() { "." } else { u.as_str() };
+                s.push_str(&format!("  {shown}\n"));
+            }
+        }
+        if let Some(signal) = &self.interrupted {
+            s.push_str(&format!(
+                "interrupted by {signal}: remaining files are converted next run\n"
+            ));
+        }
         if let Some(log) = &self.log_file {
             s.push_str(&format!("log: {}\n", log.display()));
         }
@@ -299,6 +344,48 @@ pub fn run_blocking(
         .build()
         .map_err(PipelineError::Runtime)?;
     rt.block_on(run(opts, config, services))
+}
+
+/// Väntar på SIGTERM eller SIGINT och ger signalens namn. Hanterarna installeras när
+/// funktionen anropas (inom körtiden), så att en signal som kommer tidigt inte dödar
+/// processen innan kontrollpunkten. Går de inte att installera väntar framtiden för
+/// evigt (och processen avslutas som tidigare av signalen).
+pub fn shutdown_signal() -> impl Future<Output = String> + Send + 'static {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let term = signal(SignalKind::terminate());
+        let int = signal(SignalKind::interrupt());
+        async move {
+            match (term, int) {
+                (Ok(mut term), Ok(mut int)) => {
+                    poll_fn(|cx| {
+                        if term.poll_recv(cx).is_ready() {
+                            return Poll::Ready("SIGTERM".to_owned());
+                        }
+                        if int.poll_recv(cx).is_ready() {
+                            return Poll::Ready("SIGINT".to_owned());
+                        }
+                        Poll::Pending
+                    })
+                    .await
+                }
+                (Err(e), _) | (_, Err(e)) => {
+                    tracing::warn!(error = %e, "cannot install signal handlers; signals end the run without a checkpoint");
+                    std::future::pending().await
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        async move {
+            match tokio::signal::ctrl_c().await {
+                Ok(()) => "Ctrl-C".to_owned(),
+                Err(_) => std::future::pending().await,
+            }
+        }
+    }
 }
 
 /// Varför en fil konverteras.
@@ -333,8 +420,16 @@ impl Reason {
 /// vars konverterare är tillgänglig ([`crate::converters::Converter::available`]).
 /// Dokument som en riktig konverterare (t.ex. Docling med 422) har avvisat har
 /// `backend` satt och konverteras bara om när källan ändras eller med `--force`.
-fn now_supported(doc: &DocRecord, entry: &CrawlEntry, converters: &ConverterRegistry) -> bool {
-    if doc.status != DocStatus::Unsupported || doc.backend.is_some() {
+fn now_supported(
+    doc: &DocRecord,
+    entry: &CrawlEntry,
+    converters: &ConverterRegistry,
+    config: &Config,
+) -> bool {
+    if doc.status != DocStatus::Unsupported
+        || doc.backend.is_some()
+        || entry.size > config.max_file_size
+    {
         return false;
     }
     let head = read_head(&entry.abs_path).unwrap_or_default();
@@ -356,7 +451,10 @@ struct Work {
 /// Resultatet för en konverterad fil.
 #[derive(Debug)]
 struct Output {
+    /// Posten; `md_sha256` sätts när `.md` har skrivits ([`commit`]).
     record: DocRecord,
+    /// Den renderade `.md`.
+    content: String,
     assets: Vec<AssetRecord>,
     old_md: Option<String>,
     pages: u64,
@@ -444,6 +542,16 @@ impl AssetLookup for RunAssets {
         c.ids.insert(canonical.key);
         canonical
     }
+
+    /// Ett raster som blivit `vector_failed` (granskningsfix 10) gäller för resten av
+    /// körningen. Id:t räknas inte som nytt (filen är densamma).
+    fn replace(&self, asset: &AssetRecord) {
+        if asset.mode == AssetMode::Raster {
+            self.created()
+                .raster
+                .insert(asset.image_sha256.clone(), asset.clone());
+        }
+    }
 }
 
 /// Delat sammanhang för konverteringsuppgifterna.
@@ -489,18 +597,69 @@ fn now() -> String {
     format_timestamp(SystemTime::now())
 }
 
-/// Kör `convert`.
+/// Kör `convert`; SIGTERM/SIGINT avbryter körningen ordnat ([`shutdown_signal`]).
 pub async fn run(
     opts: &RunOptions,
     config: &Config,
     services: &Services,
 ) -> Result<Summary, PipelineError> {
+    run_until(opts, config, services, shutdown_signal()).await
+}
+
+/// Kör `convert`. När `shutdown` blir klar (värdet är orsaken, t.ex. `SIGTERM`)
+/// schemaläggs inga nya filer; pågående får `shutdown_grace_secs` på sig och avbryts
+/// sedan. Därefter skrivs en kontrollpunkt och [`Summary::interrupted`] sätts.
+///
+/// Avbryts körningen av ett fel efter att indexet öppnats skrivs en kontrollpunkt om
+/// det går, så att nästa körning inte behöver spela upp journalen.
+pub async fn run_until(
+    opts: &RunOptions,
+    config: &Config,
+    services: &Services,
+    shutdown: impl Future<Output = String>,
+) -> Result<Summary, PipelineError> {
+    let mut slot: Option<IndexStore> = None;
+    let result = run_inner(opts, config, services, shutdown, &mut slot).await;
+    if let Err(e) = &result
+        && let Some(store) = slot.as_mut()
+    {
+        tracing::error!(error = %e, "convert aborted by a fatal error");
+        match store.checkpoint(&now()) {
+            Ok(()) => tracing::info!("checkpoint written after fatal error"),
+            Err(ce) => tracing::error!(error = %ce, "cannot write checkpoint after fatal error"),
+        }
+    }
+    result
+}
+
+type Joined = Result<(tokio::task::Id, Result<Output, PipelineError>), tokio::task::JoinError>;
+
+/// Händelser i huvudloopen.
+enum Event {
+    Shutdown(String),
+    GraceOver,
+    Joined(Option<Box<Joined>>),
+}
+
+async fn run_inner(
+    opts: &RunOptions,
+    config: &Config,
+    services: &Services,
+    shutdown: impl Future<Output = String>,
+    slot: &mut Option<IndexStore>,
+) -> Result<Summary, PipelineError> {
     let started = Instant::now();
+    let mut shutdown = pin!(shutdown);
     let src = paths::parse_source_root(&opts.src)?;
     if !src.is_dir() {
         return Err(PipelineError::SourceNotDir(src));
     }
-    paths::check_reserved_in_src(&src, config.case_insensitive_target)?;
+    // Reserverade namn räknas bara om de inte är undantagna (granskningsfix 15).
+    let filters = Filters::from_config(config)?;
+    let root_ignored = filters.dir_has_marker(&src);
+    paths::check_reserved_in_src(&src, config.case_insensitive_target, |name| {
+        root_ignored || filters.is_excluded(name)
+    })?;
     check_layout(&src, &opts.dst, &config.state_dir)?;
     if config.source_url_base.is_none() {
         tracing::warn!("source_url_base is not set; source links use source_path");
@@ -513,16 +672,17 @@ pub async fn run(
 
     // Index och avstämning.
     let mut _log_guard = None;
-    let (mut store, index_view, rplan) = if opts.dry_run {
+    let (index_view, rplan) = if opts.dry_run {
         let mut index = Index::load(&opts.dst)?;
         let journal = Journal::file_path(&config.state_dir);
-        if journal.is_file() {
-            for op in Journal::read(&journal)?.ops {
-                index.apply_replay(&op)?;
+        let read = Journal::read(&journal)?;
+        if journal_replay_allowed(&index, &read, &journal, opts.discard_journal)? {
+            for op in &read.ops {
+                index.apply_replay(op)?;
             }
         }
         let rplan = reconcile::plan(&opts.dst, &index)?;
-        (None, index, rplan)
+        (index, rplan)
     } else {
         fs::create_dir_all(&opts.dst).map_err(io_err(&opts.dst))?;
         let logs = config.state_dir.join("logs");
@@ -534,12 +694,25 @@ pub async fn run(
         _log_guard = Some(guard);
         tracing::info!(src = %src.display(), dst = %opts.dst.display(), force = opts.force, prune = opts.prune, "convert started");
 
-        let (store, report) = IndexStore::open(&opts.dst, &config.state_dir)?;
+        let (store, report) = IndexStore::open_with(
+            &opts.dst,
+            &config.state_dir,
+            OpenOptions {
+                discard_foreign_journal: opts.discard_journal,
+            },
+        )?;
+        let store = slot.insert(store);
         if report.replayed > 0 || report.torn_tail {
             tracing::warn!(
                 replayed = report.replayed,
                 torn_tail = report.torn_tail,
                 "journal replayed (previous run was interrupted)"
+            );
+        }
+        if report.discarded > 0 {
+            tracing::warn!(
+                discarded = report.discarded,
+                "journal of another target discarded"
             );
         }
         let rplan = reconcile::plan(&opts.dst, store.index())?;
@@ -555,14 +728,21 @@ pub async fn run(
         for f in &rplan.foreign_files {
             tracing::warn!(path = %f.display(), "file outside the output contract in DST");
         }
-        let view = store.index().clone();
-        (Some(store), view, rplan)
+        (store.index().clone(), rplan)
     };
 
     // Crawl och målsökvägar.
+    let crawl_started = SystemTime::now();
     let crawl = crawler::crawl(&src, config)?;
     apply_crawl_stats(&mut summary, &crawl.stats);
     summary.files = crawl.entries.len();
+    summary.unreadable = crawl.unreadable.clone();
+    for u in &crawl.unreadable {
+        tracing::warn!(
+            path = u,
+            "unreadable in source; its output in DST is kept this run"
+        );
+    }
     let by_source: HashMap<&str, &CrawlEntry> = crawl
         .entries
         .iter()
@@ -579,7 +759,10 @@ pub async fn run(
         ids.get(sp, &index_view)
     });
     summary.collisions = targets.iter().filter(|t| t.collides_with.is_some()).count();
-    let planned_md: HashSet<String> = targets.iter().map(|t| t.md.clone()).collect();
+    let planned = PlannedMd::new(
+        targets.iter().map(|t| t.md.clone()),
+        config.case_insensitive_target,
+    );
 
     // Beslut per fil.
     let reconvert: HashSet<Id> = rplan.reconvert.iter().map(|(id, _)| *id).collect();
@@ -595,7 +778,13 @@ pub async fn run(
         if let Some(e) = &ids.error {
             return Err(PipelineError::Id(e.clone()));
         }
-        let mtime = format_timestamp(entry.mtime);
+        // mtime med nanosekunder (granskningsfix 11). En fil som ändrats strax före
+        // crawlningen kan ändras igen inom samma tidsstämpel: kontrollera alltid hashen.
+        let mtime = format_mtime(entry.mtime);
+        let unstable = entry
+            .mtime
+            .checked_add(UNSTABLE_WINDOW)
+            .is_none_or(|t| t > crawl_started);
         let mut sha = None;
         let reason = match existing {
             None => Some(Reason::New),
@@ -605,17 +794,21 @@ pub async fn run(
                 Some(Reason::Moved)
             }
             Some(d) if reconvert.contains(&d.key) => Some(Reason::Reconvert),
-            Some(d) if d.status == DocStatus::Failed => Some(Reason::Retry),
-            Some(d) if now_supported(d, &entry, &services.converters) => Some(Reason::NowSupported),
-            Some(d) if d.source_size == entry.size && d.source_mtime == mtime => None,
+            Some(d) if d.status == DocStatus::Failed || d.needs_retry => Some(Reason::Retry),
+            Some(d) if now_supported(d, &entry, &services.converters, config) => {
+                Some(Reason::NowSupported)
+            }
+            Some(d) if !unstable && d.source_size == entry.size && d.source_mtime == mtime => None,
             Some(d) => {
                 let hash = fsio::sha256_file(&entry.abs_path);
                 match hash {
                     Ok(h) if h == d.source_sha256 => {
-                        let mut touched = d.clone();
-                        touched.source_mtime = mtime.clone();
-                        touched.source_size = entry.size;
-                        touches.push(touched);
+                        if d.source_mtime != mtime || d.source_size != entry.size {
+                            let mut touched = d.clone();
+                            touched.source_mtime = mtime.clone();
+                            touched.source_size = entry.size;
+                            touches.push(touched);
+                        }
                         None
                     }
                     Ok(h) => {
@@ -639,7 +832,8 @@ pub async fn run(
         }
     }
 
-    // Borttagning: undantagna källor alltid, försvunna med --prune.
+    // Borttagning: undantagna källor alltid, försvunna med --prune (utom under en
+    // post som inte kunde läsas, granskningsfix 8).
     let mut removals: Vec<(DocRecord, &'static str)> = Vec::new();
     for doc in index_view.docs() {
         if by_source.contains_key(doc.source_path.as_str()) {
@@ -647,6 +841,12 @@ pub async fn run(
         }
         if crawl.filters.is_excluded(&doc.source_path) {
             removals.push((doc.clone(), "excluded"));
+        } else if crawl.is_protected(&doc.source_path) {
+            tracing::warn!(
+                source_path = doc.source_path,
+                "source could not be read; output kept"
+            );
+            summary.vanished_kept += 1;
         } else if opts.prune {
             removals.push((doc.clone(), "pruned"));
         } else {
@@ -657,8 +857,11 @@ pub async fn run(
         .stray_md
         .iter()
         .map(|p| rel_slash(p))
-        .filter(|md| !planned_md.contains(md))
-        .filter(|md| opts.prune || crawl.filters.is_excluded(&md_to_source_guess(md)))
+        .filter(|md| !planned.protects(&opts.dst, md))
+        .filter(|md| {
+            let guess = md_to_source_guess(md);
+            (opts.prune || crawl.filters.is_excluded(&guess)) && !crawl.is_protected(&guess)
+        })
         .collect();
 
     if opts.dry_run {
@@ -683,13 +886,16 @@ pub async fn run(
         finish(&mut summary, started);
         return Ok(summary);
     }
-    let Some(store) = store.as_mut() else {
+    let Some(store) = slot.as_mut() else {
         return Err(PipelineError::Layout("index store not open".into()));
     };
 
     // Kontroll av konverteringstjänsterna innan något skrivs (bara om någon fil ska
     // till en riktig konverterare).
     let needs_converter = works.iter().any(|w| {
+        if w.entry.size > config.max_file_size {
+            return false;
+        }
         let head = read_head(&w.entry.abs_path).unwrap_or_default();
         router::route_for(&w.entry.source_path, &head).route != Route::Unsupported
     });
@@ -723,7 +929,9 @@ pub async fn run(
     let mut freed_assets: BTreeSet<Id> = BTreeSet::new();
     for (doc, why) in &removals {
         store.apply(JournalOp::remove(doc.key))?;
-        remove_md(&opts.dst, &doc.md)?;
+        if !planned.protects(&opts.dst, &doc.md) {
+            remove_md(&opts.dst, &doc.md)?;
+        }
         if *why == "excluded" {
             freed_assets.extend(doc.assets.iter().copied());
         }
@@ -761,8 +969,19 @@ pub async fn run(
     let mut since_checkpoint = 0usize;
     let workers = config.workers.max(1);
     let mut fatal: Option<PipelineError> = None;
+    let mut interrupted: Option<String> = None;
+    let mut grace: Option<Pin<Box<tokio::time::Sleep>>> = None;
+    let mut aborted = 0usize;
+    let grace_period = Duration::from_secs(config.shutdown_grace_secs);
     loop {
-        while fatal.is_none() && running.len() < workers {
+        // En signal som redan kommit stoppar schemaläggningen direkt.
+        if interrupted.is_none()
+            && let Poll::Ready(signal) = poll_fn(|cx| Poll::Ready(shutdown.as_mut().poll(cx))).await
+        {
+            begin_shutdown(&signal, running.len(), grace_period, &mut grace);
+            interrupted = Some(signal);
+        }
+        while fatal.is_none() && interrupted.is_none() && running.len() < workers {
             let Some(work) = queue.next() else { break };
             tracing::debug!(
                 source_path = work.entry.source_path,
@@ -780,8 +999,39 @@ pub async fn run(
             });
             in_flight.insert(handle.id(), work);
         }
-        let Some(joined) = running.join_next_with_id().await else {
-            break;
+        let event = poll_fn(|cx| {
+            if interrupted.is_none()
+                && let Poll::Ready(signal) = shutdown.as_mut().poll(cx)
+            {
+                return Poll::Ready(Event::Shutdown(signal));
+            }
+            if let Some(g) = grace.as_mut()
+                && g.as_mut().poll(cx).is_ready()
+            {
+                return Poll::Ready(Event::GraceOver);
+            }
+            running
+                .poll_join_next_with_id(cx)
+                .map(|j| Event::Joined(j.map(Box::new)))
+        })
+        .await;
+        let joined = match event {
+            Event::Shutdown(signal) => {
+                begin_shutdown(&signal, running.len(), grace_period, &mut grace);
+                interrupted = Some(signal);
+                continue;
+            }
+            Event::GraceOver => {
+                tracing::warn!(
+                    running = running.len(),
+                    "shutdown grace period over; aborting running files"
+                );
+                running.abort_all();
+                grace = None;
+                continue;
+            }
+            Event::Joined(None) => break,
+            Event::Joined(Some(joined)) => *joined,
         };
         let output = match joined {
             Ok((tid, Ok(out))) => {
@@ -794,21 +1044,21 @@ pub async fn run(
                 fatal.get_or_insert(e);
                 continue;
             }
+            Err(join_err) if join_err.is_cancelled() => {
+                // Avbruten vid nedstängning: inget skrevs, filen tas nästa körning.
+                in_flight.remove(&join_err.id());
+                aborted += 1;
+                continue;
+            }
             Err(join_err) => {
                 let Some(work) = in_flight.remove(&join_err.id()) else {
                     continue;
                 };
                 let reason = format!("internt fel vid konvertering: {join_err}");
-                match failed_output(&env, &work, None, &reason) {
-                    Ok(out) => out,
-                    Err(e) => {
-                        fatal.get_or_insert(e);
-                        continue;
-                    }
-                }
+                failed_output(&env, &work, None, &reason)
             }
         };
-        commit(store, output, &planned_md, &opts.dst, &mut summary)?;
+        commit(store, output, &planned, &opts.dst, &mut summary)?;
         since_checkpoint += 1;
         if since_checkpoint >= config.checkpoint_interval {
             store.checkpoint(&now())?;
@@ -816,8 +1066,20 @@ pub async fn run(
         }
     }
     if let Some(e) = fatal {
-        store.checkpoint(&now())?;
         return Err(e);
+    }
+    if let Some(signal) = interrupted {
+        store.checkpoint(&now())?;
+        finish(&mut summary, started);
+        tracing::warn!(
+            signal,
+            not_started = queue.len(),
+            aborted,
+            converted = summary.converted,
+            "convert interrupted; checkpoint written, remaining files are converted next run"
+        );
+        summary.interrupted = Some(signal);
+        return Ok(summary);
     }
 
     // Assets utan referenser.
@@ -854,6 +1116,7 @@ pub async fn run(
         skipped_temp = summary.skipped_temp,
         excluded = summary.excluded,
         ignored_dirs = summary.ignored_dirs,
+        unreadable = summary.unreadable.len(),
         removed_docs = summary.removed_docs,
         removed_assets = summary.removed_assets,
         pages = summary.pages,
@@ -866,6 +1129,25 @@ pub async fn run(
         "convert finished"
     );
     Ok(summary)
+}
+
+/// Filer vars mtime ligger så här nära (eller efter) crawlningens start räknas som
+/// instabila: hashen kontrolleras alltid (granskningsfix 11).
+const UNSTABLE_WINDOW: Duration = Duration::from_secs(2);
+
+fn begin_shutdown(
+    signal: &str,
+    running: usize,
+    grace_period: Duration,
+    grace: &mut Option<Pin<Box<tokio::time::Sleep>>>,
+) {
+    tracing::warn!(
+        signal,
+        running,
+        grace_secs = grace_period.as_secs(),
+        "shutdown requested; no new files are started"
+    );
+    *grace = Some(Box::pin(tokio::time::sleep(grace_period)));
 }
 
 fn apply_crawl_stats(summary: &mut Summary, s: &CrawlStats) {
@@ -886,23 +1168,97 @@ fn finish(summary: &mut Summary, started: Instant) {
     }
 }
 
-/// `DST` får inte ligga i `SRC`; `state_dir` får inte ligga i `DST`.
+/// Absolut, kanonisk form av en sökväg som kanske inte finns ännu: närmaste befintliga
+/// förfader kanoniseras (symlänkar och `..` löses upp), resten läggs till lexikalt.
+fn resolve_path(p: &Path) -> PathBuf {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|d| d.join(p))
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+    let mut base = abs.as_path();
+    let mut tail: Vec<Component<'_>> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(base) {
+            let mut out = canon;
+            for c in tail.iter().rev() {
+                match c {
+                    Component::ParentDir => {
+                        out.pop();
+                    }
+                    Component::CurDir => {}
+                    other => out.push(other.as_os_str()),
+                }
+            }
+            return out;
+        }
+        match (base.components().next_back(), base.parent()) {
+            (Some(last), Some(parent)) => {
+                tail.push(last);
+                base = parent;
+            }
+            _ => return abs.clone(),
+        }
+    }
+}
+
+/// Placeringen av `SRC`, `DST` och `state_dir` (granskningsfix 3): jämförs efter
+/// [`resolve_path`], så att relativa sökvägar, `..` och symlänkar inte tar sig förbi.
+/// `DST` får inte vara `SRC` eller ligga i det, `SRC` inte ligga i `DST`, `state_dir`
+/// inte ligga i (eller vara) `SRC` eller `DST`, och `SRC` inte ligga i `state_dir`.
 fn check_layout(src: &Path, dst: &Path, state: &Path) -> Result<(), PipelineError> {
-    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let (src_c, dst_c, state_c) = (canon(src), canon(dst), canon(state));
-    if dst_c.starts_with(&src_c) {
-        return Err(PipelineError::Layout(format!(
+    let (s, d, st) = (resolve_path(src), resolve_path(dst), resolve_path(state));
+    let fail = |what: String| {
+        Err(PipelineError::Layout(format!(
+            "{what} (resolved: source {}, target {}, state_dir {})",
+            s.display(),
+            d.display(),
+            st.display()
+        )))
+    };
+    if d == s {
+        return fail(format!(
+            "target {} is the source tree {}; use a separate directory",
+            dst.display(),
+            src.display()
+        ));
+    }
+    if d.starts_with(&s) {
+        return fail(format!(
             "target {} must not be inside the source tree {}",
             dst.display(),
             src.display()
-        )));
+        ));
     }
-    if state_c.starts_with(&dst_c) {
-        return Err(PipelineError::Layout(format!(
-            "state_dir {} must not be inside the target {}",
+    if s.starts_with(&d) {
+        return fail(format!(
+            "source tree {} must not be inside the target {}",
+            src.display(),
+            dst.display()
+        ));
+    }
+    if st.starts_with(&s) {
+        return fail(format!(
+            "state_dir {} must not be inside the source tree {}",
+            state.display(),
+            src.display()
+        ));
+    }
+    if st.starts_with(&d) {
+        return fail(format!(
+            "state_dir {} must not be the target or inside it ({})",
             state.display(),
             dst.display()
-        )));
+        ));
+    }
+    if s.starts_with(&st) {
+        return fail(format!(
+            "source tree {} must not be inside state_dir {}",
+            src.display(),
+            state.display()
+        ));
     }
     Ok(())
 }
@@ -929,6 +1285,71 @@ fn md_to_source_guess(md: &str) -> String {
     }
 }
 
+/// De planerade `.md`-sökvägarna i körningen. Med `case_insensitive_target` kan en
+/// gammal `.md` som bara skiljer sig i skiftläge (eller Unicode-form) vara *samma fil*
+/// som en planerad på ett skiftlägesokänsligt `DST` (granskningsfix 6); den får då
+/// aldrig tas bort.
+struct PlannedMd {
+    exact: HashSet<String>,
+    folded: HashMap<String, String>,
+    case_insensitive: bool,
+}
+
+impl PlannedMd {
+    fn new(mds: impl Iterator<Item = String>, case_insensitive: bool) -> Self {
+        let mut exact = HashSet::new();
+        let mut folded = HashMap::new();
+        for md in mds {
+            if case_insensitive {
+                folded.insert(paths::fold_key(&md, true), md.clone());
+            }
+            exact.insert(md);
+        }
+        Self {
+            exact,
+            folded,
+            case_insensitive,
+        }
+    }
+
+    /// Sant om `md` inte får tas bort: den är planerad, eller den viks till en planerad
+    /// sökväg och är (eller kan vara) samma fil.
+    fn protects(&self, dst: &Path, md: &str) -> bool {
+        if self.exact.contains(md) {
+            return true;
+        }
+        if !self.case_insensitive {
+            return false;
+        }
+        match self.folded.get(&paths::fold_key(md, true)) {
+            Some(planned) => same_file(&dst.join(md), &dst.join(planned)),
+            None => false,
+        }
+    }
+}
+
+/// Sant om `a` och `b` är samma fil, eller om det inte går att avgöra (försiktigt: då
+/// tas inget bort). Saknas `a` finns inget att ta bort; saknas `b` är de olika filer.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(ma) = fs::symlink_metadata(a) else {
+            return true;
+        };
+        match fs::symlink_metadata(b) {
+            Ok(mb) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(_) => true,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        true
+    }
+}
+
 /// Tar bort en `.md` och därefter tomma föräldrakataloger upp till (men inte) `DST`.
 fn remove_md(dst: &Path, md: &str) -> Result<(), PipelineError> {
     if !paths::is_safe_relative(md) || md.starts_with(&format!("{ASSETS_DIR}/")) {
@@ -950,72 +1371,169 @@ fn remove_md(dst: &Path, md: &str) -> Result<(), PipelineError> {
     Ok(())
 }
 
-/// Journalför ett färdigt dokument och städar en flyttad `.md`.
+/// Journalför ett färdigt dokument: först dess assets, sedan skrivs `.md` (atomiskt),
+/// sist `doc`-posten; därefter städas en flyttad `.md`. Kan posten inte sparas eller
+/// `.md` inte skrivas blir det ett fel för just den filen (granskningsfix 1, 2): den
+/// listas som misslyckad och försöks igen nästa körning. Bara fel i journalen eller
+/// indexfilen avbryter körningen.
 fn commit(
     store: &mut IndexStore,
     out: Output,
-    planned_md: &HashSet<String>,
+    planned: &PlannedMd,
     dst: &Path,
     summary: &mut Summary,
 ) -> Result<(), PipelineError> {
-    let rec = out.record;
-    let mut ops: Vec<JournalOp> = out.assets.into_iter().map(JournalOp::upsert).collect();
+    let Output {
+        mut record,
+        content,
+        assets,
+        old_md,
+        pages,
+        images_stored,
+        images_reused,
+        images_skipped,
+        images_failed,
+        images_vector_failed,
+        elapsed_secs,
+    } = out;
+    if let Err(e) = store.index().check_doc(&record) {
+        let reason = format!("posten för {} kan inte sparas: {e}", record.md);
+        return file_failed(store, summary, &record, reason);
+    }
+    // Assets före den .md som länkar till dem.
+    if !assets.is_empty() {
+        match store.apply_batch(assets.into_iter().map(JournalOp::upsert).collect()) {
+            Ok(()) => {}
+            Err(e) if e.is_fatal() => return Err(e.into()),
+            Err(e) => {
+                let reason = format!("bildernas poster kan inte sparas: {e}");
+                return file_failed(store, summary, &record, reason);
+            }
+        }
+    }
+    match writer::write(dst, &record.md, &content) {
+        Ok(sha) => record.md_sha256 = sha,
+        Err(e) => {
+            let reason = format!("{} kunde inte skrivas: {e}", record.md);
+            return file_failed(store, summary, &record, reason);
+        }
+    }
+
+    let mut ops = Vec::new();
     // En annan post som äger målsökvägen (försvunnen källa eller ändrad kollision)
     // tas bort; dess .md har just skrivits över.
-    if let Some(owner) = store.index().doc_by_md(&rec.md)
-        && owner.key != rec.key
+    if let Some(owner) = store.index().doc_by_md(&record.md)
+        && owner.key != record.key
     {
         ops.push(JournalOp::remove(owner.key));
     }
-    let status = rec.status;
-    let source_path = rec.source_path.clone();
-    let reason = rec.status_reason.clone();
-    summary.documents.push(DocResult {
-        source_path: rec.source_path.clone(),
-        filetype: rec.filetype.clone(),
-        route: rec.route.map(|r| {
+    let status = record.status;
+    let reason = record.status_reason.clone();
+    let result = DocResult {
+        source_path: record.source_path.clone(),
+        filetype: record.filetype.clone(),
+        route: record.route.map(|r| {
             match r {
                 crate::index::Route::Native => "native",
                 crate::index::Route::Vlm => "vlm",
             }
             .to_owned()
         }),
-        status: rec.status,
-        pages: out.pages,
-        images: out.images_stored + out.images_reused,
-        elapsed_secs: out.elapsed_secs,
-    });
-    ops.push(JournalOp::upsert(rec));
-    store.apply_batch(ops)?;
+        status: record.status,
+        pages,
+        images: images_stored + images_reused,
+        elapsed_secs,
+    };
+    ops.push(JournalOp::upsert(record.clone()));
+    match store.apply_batch(ops) {
+        Ok(()) => {}
+        Err(e) if e.is_fatal() => return Err(e.into()),
+        Err(e) => {
+            if store.index().doc_by_md(&record.md).is_none()
+                && let Err(re) = remove_md(dst, &record.md)
+            {
+                tracing::warn!(md = record.md, error = %re, "cannot remove .md without record");
+            }
+            let why = format!("posten för {} kan inte sparas: {e}", record.md);
+            return file_failed(store, summary, &record, why);
+        }
+    }
+    summary.documents.push(result);
 
-    if let Some(old) = out.old_md
-        && !planned_md.contains(&old)
+    if let Some(old) = old_md
+        && !planned.protects(dst, &old)
         && store.index().doc_by_md(&old).is_none()
+        && let Err(e) = remove_md(dst, &old)
     {
-        remove_md(dst, &old)?;
+        // Ingen post pekar på den längre; den tas som `.md` utan post med --prune.
+        tracing::warn!(md = old, error = %e, "cannot remove previous .md");
     }
 
     summary.converted += 1;
-    let key = match status {
+    *summary
+        .by_status
+        .entry(status_key(status).to_owned())
+        .or_insert(0) += 1;
+    summary.pages += pages;
+    summary.images += images_stored + images_reused;
+    summary.reused_assets += images_reused;
+    summary.new_assets += images_stored;
+    summary.images_skipped += images_skipped;
+    summary.images_failed += images_failed;
+    summary.images_vector_failed += images_vector_failed;
+    if status == DocStatus::Failed {
+        summary.failed.push(FailedFile {
+            source_path: record.source_path,
+            reason: reason.unwrap_or_default(),
+        });
+    }
+    Ok(())
+}
+
+fn status_key(status: DocStatus) -> &'static str {
+    match status {
         DocStatus::Ok => "ok",
         DocStatus::Partial => "partial",
         DocStatus::Unsupported => "unsupported",
         DocStatus::Failed => "failed",
-    };
-    *summary.by_status.entry(key.to_owned()).or_insert(0) += 1;
-    summary.pages += out.pages;
-    summary.images += out.images_stored + out.images_reused;
-    summary.reused_assets += out.images_reused;
-    summary.new_assets += out.images_stored;
-    summary.images_skipped += out.images_skipped;
-    summary.images_failed += out.images_failed;
-    summary.images_vector_failed += out.images_vector_failed;
-    if status == DocStatus::Failed {
-        summary.failed.push(FailedFile {
-            source_path,
-            reason: reason.unwrap_or_default(),
-        });
     }
+}
+
+/// En fil vars utdata inte kunde sparas: loggas, räknas som `failed` och listas. En
+/// befintlig post för källan markeras med `needs_retry`, så att filen konverteras igen
+/// nästa körning även om källan är oförändrad.
+fn file_failed(
+    store: &mut IndexStore,
+    summary: &mut Summary,
+    record: &DocRecord,
+    reason: String,
+) -> Result<(), PipelineError> {
+    tracing::error!(
+        source_path = record.source_path,
+        md = record.md,
+        reason,
+        "cannot write output for file; it is retried next run"
+    );
+    if let Some(old) = store.index().doc_by_source(&record.source_path)
+        && !old.needs_retry
+    {
+        let mut old = old.clone();
+        old.needs_retry = true;
+        match store.apply(JournalOp::upsert(old)) {
+            Ok(()) => {}
+            Err(e) if e.is_fatal() => return Err(e.into()),
+            Err(e) => tracing::warn!(error = %e, "cannot mark record for retry"),
+        }
+    }
+    summary.converted += 1;
+    *summary
+        .by_status
+        .entry(status_key(DocStatus::Failed).to_owned())
+        .or_insert(0) += 1;
+    summary.failed.push(FailedFile {
+        source_path: record.source_path.clone(),
+        reason,
+    });
     Ok(())
 }
 
@@ -1035,7 +1553,10 @@ fn read_head(path: &Path) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Konverterar en fil och skriver dess `.md`.
+/// Orsaken för en fil som är större än `max_file_size` (granskningsfix 14).
+pub const TOO_LARGE_REASON: &str = "filen är större än max_file_size";
+
+/// Konverterar en fil och renderar dess `.md` (som skrivs av [`commit`]).
 async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     let path = work.entry.abs_path.clone();
     let sha = match work.sha.clone() {
@@ -1046,20 +1567,32 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
                 Ok(Ok(s)) => s,
                 Ok(Err(e)) => {
                     let reason = format!("källfilen kunde inte läsas: {e}");
-                    return failed_output(env, &work, None, &reason);
+                    return Ok(failed_output(env, &work, None, &reason));
                 }
                 Err(e) => {
                     let reason = format!("internt fel vid hashning: {e}");
-                    return failed_output(env, &work, None, &reason);
+                    return Ok(failed_output(env, &work, None, &reason));
                 }
             }
         }
     };
+    // För stora filer konverteras inte.
+    if work.entry.size > env.config.max_file_size {
+        let filetype = router::route_for(&work.entry.source_path, b"").filetype;
+        tracing::warn!(
+            source_path = work.entry.source_path,
+            size = work.entry.size,
+            max_file_size = env.config.max_file_size,
+            "file is larger than max_file_size; not converted"
+        );
+        let doc = ConvertedDocument::unsupported(&filetype, TOO_LARGE_REASON);
+        return Ok(write_doc(env, &work, &sha, doc, &[], Vec::new(), false));
+    }
     let head = match read_head(&path) {
         Ok(h) => h,
         Err(e) => {
             let reason = format!("källfilen kunde inte läsas: {e}");
-            return failed_output(env, &work, Some(&sha), &reason);
+            return Ok(failed_output(env, &work, Some(&sha), &reason));
         }
     };
     let decision = router::route_for(&work.entry.source_path, &head);
@@ -1084,6 +1617,7 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     }
 
     // Omroutning: skannad PDF → VLM (om påslagen).
+    let mut needs_retry = false;
     let policy = RoutePolicy {
         vlm_enabled: env.config.vlm.enabled,
         min_chars_per_page: env.config.vlm.min_chars_per_page,
@@ -1105,9 +1639,16 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
                 doc.status_reason = Some(format!("VLM-vägen misslyckades: {why}"));
             }
             Err(e) => {
-                tracing::warn!(source_path = file.source_path, error = %e, "VLM route failed; keeping native result");
+                // Tjänsten nåddes inte: försök igen nästa körning (granskningsfix 5).
+                let transport = matches!(e, ConvertError::Unavailable(_));
+                tracing::warn!(source_path = file.source_path, error = %e, retry = transport, "VLM route failed; keeping native result");
                 doc.status = DocStatus::Partial;
-                doc.status_reason = Some(format!("VLM-vägen misslyckades: {e}"));
+                doc.status_reason = Some(if transport {
+                    format!("VLM-vägen misslyckades (försöks igen nästa körning): {e}")
+                } else {
+                    format!("VLM-vägen misslyckades: {e}")
+                });
+                needs_retry |= transport;
             }
         }
     }
@@ -1119,6 +1660,7 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     let mut rendered = Vec::new();
     let mut assets = Vec::new();
     let (mut stored, mut reused, mut skipped, mut failed, mut vector_failed) = (0, 0, 0, 0, 0);
+    let mut images_retry = false;
     for img in doc.images() {
         let ctx = ImageContext {
             dst: &env.dst,
@@ -1134,7 +1676,9 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
             link_target_path,
             status,
             vector_failed: vf,
+            needs_retry: retry,
         } = env.services.images.process(&img.data, &ctx).await?;
+        images_retry |= retry;
         if let Some(reason) = vf {
             tracing::warn!(
                 source_path = file.source_path,
@@ -1180,12 +1724,18 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     }
     if vector_failed > 0 && doc.status == DocStatus::Ok {
         doc.status = DocStatus::Partial;
+        let retry_note = if images_retry {
+            " (försöks igen nästa körning)"
+        } else {
+            ""
+        };
         doc.status_reason = Some(format!(
-            "{vector_failed} bild(er) kunde inte vektoriseras; originalrastret används"
+            "{vector_failed} bild(er) kunde inte vektoriseras; originalrastret används{retry_note}"
         ));
     }
+    needs_retry |= images_retry;
 
-    let out = write_doc(env, &work, &sha, doc, &rendered, assets)?;
+    let out = write_doc(env, &work, &sha, doc, &rendered, assets, needs_retry);
     Ok(Output {
         images_stored: stored,
         images_reused: reused,
@@ -1196,13 +1746,8 @@ async fn process(env: &TaskEnv, work: Work) -> Result<Output, PipelineError> {
     })
 }
 
-/// Skriver ett `failed`-dokument utan innehåll (källan oläslig, intern panik).
-fn failed_output(
-    env: &TaskEnv,
-    work: &Work,
-    sha: Option<&str>,
-    reason: &str,
-) -> Result<Output, PipelineError> {
+/// Ett `failed`-dokument utan innehåll (källan oläslig, intern panik).
+fn failed_output(env: &TaskEnv, work: &Work, sha: Option<&str>, reason: &str) -> Output {
     tracing::error!(
         source_path = work.entry.source_path,
         reason,
@@ -1210,10 +1755,11 @@ fn failed_output(
     );
     let filetype = router::route_for(&work.entry.source_path, b"").filetype;
     let doc = ConvertedDocument::failed(&filetype, Route::Native, reason);
-    write_doc(env, work, sha.unwrap_or(""), doc, &[], Vec::new())
+    write_doc(env, work, sha.unwrap_or(""), doc, &[], Vec::new(), false)
 }
 
-/// Renderar och skriver `.md` och bygger `doc`-posten.
+/// Renderar `.md` och bygger `doc`-posten (utan `md_sha256`, som sätts när filen har
+/// skrivits).
 fn write_doc(
     env: &TaskEnv,
     work: &Work,
@@ -1221,7 +1767,8 @@ fn write_doc(
     mut doc: ConvertedDocument,
     rendered: &[RenderedImage],
     assets: Vec<AssetRecord>,
-) -> Result<Output, PipelineError> {
+    needs_retry: bool,
+) -> Output {
     doc.versions
         .insert("docmirror".to_owned(), env!("CARGO_PKG_VERSION").to_owned());
     let source_path = &work.entry.source_path;
@@ -1233,7 +1780,7 @@ fn write_doc(
         }
     };
     let converted_at = now();
-    let mtime = format_timestamp(work.entry.mtime);
+    let mtime = format_mtime(work.entry.mtime);
     let meta = DocMeta {
         id: &work.id,
         source_path,
@@ -1246,8 +1793,6 @@ fn write_doc(
         collides_with: work.target.collides_with.as_deref(),
     };
     let content = writer::render(&doc, &meta, rendered, &env.config.normalize);
-    let md_sha = writer::write(&env.dst, &work.target.md, &content)
-        .map_err(io_err(env.dst.join(&work.target.md)))?;
     if doc.status == DocStatus::Failed {
         tracing::warn!(
             source_path,
@@ -1255,14 +1800,14 @@ fn write_doc(
             "file failed"
         );
     } else {
-        tracing::info!(source_path, md = work.target.md, route = doc.route.as_str(), status = ?doc.status, reason = work.reason.as_str(), "file converted");
+        tracing::info!(source_path, md = work.target.md, route = doc.route.as_str(), status = ?doc.status, reason = work.reason.as_str(), needs_retry, "file converted");
     }
     let record = DocRecord {
         key: work.id,
         source_path: source_path.clone(),
         source_url,
         md: work.target.md.clone(),
-        md_sha256: md_sha,
+        md_sha256: String::new(),
         collides_with: work.target.collides_with.clone(),
         source_size: work.entry.size,
         source_mtime: mtime,
@@ -1278,9 +1823,11 @@ fn write_doc(
         assets: writer::asset_ids(rendered),
         converted_at,
         versions: doc.versions.clone(),
+        needs_retry,
     };
-    Ok(Output {
+    Output {
         record,
+        content,
         assets,
         old_md: work.old_md.clone(),
         pages: u64::from(doc.counts.pages.unwrap_or(0)) + u64::from(doc.counts.slides.unwrap_or(0)),
@@ -1290,5 +1837,122 @@ fn write_doc(
         images_failed: 0,
         images_vector_failed: 0,
         elapsed_secs: 0.0,
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout_err(src: &Path, dst: &Path, state: &Path) -> Option<String> {
+        check_layout(src, dst, state).err().map(|e| e.to_string())
+    }
+
+    /// Granskningsfix 3: placeringen jämförs efter kanonisering, så att relativa
+    /// sökvägar och `..` inte tar sig förbi kontrollen.
+    #[test]
+    fn review_03_layout_is_checked_on_resolved_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let src = root.join("src");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        let dst = root.join("dst");
+        let state = root.join("state");
+        assert_eq!(layout_err(&src, &dst, &state), None);
+
+        // DST == SRC (med `.` och avslutande `..`), DST i SRC via `..`, SRC i DST.
+        let err = layout_err(&src, &src.join("sub/.."), &state).unwrap();
+        assert!(err.contains("is the source tree"), "{err}");
+        let err = layout_err(&src, &src.join("sub/../ut"), &state).unwrap();
+        assert!(err.contains("must not be inside the source tree"), "{err}");
+        let err = layout_err(&src, &root, &root.join("x/../state2")).unwrap();
+        assert!(err.contains("must not be inside the target"), "{err}");
+        // state_dir i SRC, i DST eller lika med DST; SRC i state_dir.
+        let err = layout_err(&src, &dst, &src.join("sub/../state")).unwrap();
+        assert!(
+            err.contains("state_dir") && err.contains("source tree"),
+            "{err}"
+        );
+        let err = layout_err(&src, &dst, &dst.join("state")).unwrap();
+        assert!(err.contains("state_dir") && err.contains("target"), "{err}");
+        let err = layout_err(&src, &dst, &dst).unwrap();
+        assert!(err.contains("state_dir"), "{err}");
+        let err = layout_err(&src.join("sub"), &dst, &src).unwrap();
+        assert!(err.contains("inside state_dir"), "{err}");
+
+        // Relativ sökväg (från arbetskatalogen) till en katalog i SRC.
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel = PathBuf::new();
+        for _ in 0..cwd.components().count().saturating_sub(1) {
+            rel.push("..");
+        }
+        rel.push(src.strip_prefix("/").unwrap_or(&src));
+        rel.push("ut");
+        assert!(rel.is_relative());
+        let err = layout_err(&src, &rel, &state).unwrap();
+        assert!(err.contains("must not be inside the source tree"), "{err}");
+    }
+
+    /// Granskningsfix 3: en symlänk till SRC som DST (eller state_dir) upptäcks.
+    #[cfg(unix)]
+    #[test]
+    fn review_03_symlinked_target_inside_source_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let src = root.join("src");
+        fs::create_dir_all(&src).unwrap();
+        std::os::unix::fs::symlink(&src, root.join("länk")).unwrap();
+        let err = layout_err(&src, &root.join("länk/ut"), &root.join("state")).unwrap();
+        assert!(err.contains("must not be inside the source tree"), "{err}");
+        let err = layout_err(&src, &root.join("länk"), &root.join("state")).unwrap();
+        assert!(err.contains("is the source tree"), "{err}");
+        let err = layout_err(&src, &root.join("dst"), &root.join("länk/state")).unwrap();
+        assert!(err.contains("state_dir"), "{err}");
+    }
+
+    /// Granskningsfix 6: en `.md` som bara skiljer sig i skiftläge från en planerad tas
+    /// inte bort om den är samma fil (skiftlägesokänsligt `DST`), men väl om den är en
+    /// annan fil eller om jämförelsen är skiftlägeskänslig.
+    #[cfg(unix)]
+    #[test]
+    fn review_06_case_variant_of_planned_md_is_not_removed_if_same_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path();
+        fs::write(dst.join("rapport.pdf.md"), "x").unwrap();
+        // Hårdlänk = samma fil under två namn, som på ett skiftlägesokänsligt system.
+        fs::hard_link(dst.join("rapport.pdf.md"), dst.join("Rapport.pdf.md")).unwrap();
+        fs::write(dst.join("ANNAN.pdf.md"), "y").unwrap();
+        fs::write(dst.join("annan.pdf.md"), "z").unwrap();
+
+        let planned = PlannedMd::new(
+            ["rapport.pdf.md".to_owned(), "annan.pdf.md".to_owned()].into_iter(),
+            true,
+        );
+        assert!(planned.protects(dst, "rapport.pdf.md"));
+        assert!(planned.protects(dst, "Rapport.pdf.md"));
+        assert!(!planned.protects(dst, "ANNAN.pdf.md"));
+        assert!(!planned.protects(dst, "okänd.md"));
+        // Planerad men inte skriven än: den gamla är en annan fil.
+        let fresh = PlannedMd::new(["ny.pdf.md".to_owned()].into_iter(), true);
+        fs::write(dst.join("NY.pdf.md"), "old").unwrap();
+        assert!(!fresh.protects(dst, "NY.pdf.md"));
+
+        let strict = PlannedMd::new(["rapport.pdf.md".to_owned()].into_iter(), false);
+        assert!(!strict.protects(dst, "Rapport.pdf.md"));
+    }
+
+    /// Granskningsfix 9: slutkod 130 när körningen avbröts av en signal.
+    #[test]
+    fn review_09_exit_code_130_when_interrupted() {
+        let mut s = Summary::default();
+        assert_eq!(s.exit_code(), 0);
+        s.failed.push(FailedFile {
+            source_path: "a".into(),
+            reason: "b".into(),
+        });
+        assert_eq!(s.exit_code(), 2);
+        s.interrupted = Some("SIGTERM".into());
+        assert_eq!(s.exit_code(), 130);
+        assert!(s.to_human().contains("interrupted by SIGTERM"));
+    }
 }

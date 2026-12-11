@@ -34,6 +34,10 @@ pub enum ConvertError {
     /// Konverteringen misslyckades; texten blir `status_reason`.
     #[error("{0}")]
     Failed(String),
+    /// Tjänsten kunde inte nås (anslutningsfel, tidsgräns, 5xx efter omförsök):
+    /// dokumentet blir `failed` och försöks igen nästa körning (granskningsfix 5).
+    #[error("{0}")]
+    Unavailable(String),
     /// Källfilen kunde inte läsas.
     #[error("cannot read source file: {0}")]
     Io(#[from] std::io::Error),
@@ -233,7 +237,9 @@ impl Converter for UnsupportedConverter {
 /// - en PDF vars namn innehåller `skann` simulerar en skannad sida: på native-vägen
 ///   ges ingen text (så att `router::refine_route` föreslår VLM), på VLM-vägen text;
 /// - extra bilder per källsökväg via [`MockConverter::with_image`];
-/// - källsökvägar i [`MockConverter::fail_on`] ger `Err`.
+/// - källsökvägar i [`MockConverter::fail_on`] ger `Err`;
+/// - med [`MockConverter::set_vlm_unavailable`] ger VLM-vägen
+///   [`ConvertError::Unavailable`] (tjänsten nås inte).
 ///
 /// Räknar anropen ([`MockConverter::calls`]).
 #[derive(Debug, Default)]
@@ -242,6 +248,7 @@ pub struct MockConverter {
     extra_images: HashMap<String, Vec<ImageData>>,
     calls: AtomicUsize,
     converted: std::sync::Mutex<Vec<String>>,
+    vlm_unavailable: std::sync::atomic::AtomicBool,
 }
 
 impl MockConverter {
@@ -266,6 +273,11 @@ impl MockConverter {
                 mime: "image/png".to_owned(),
             });
         self
+    }
+
+    /// Låter VLM-vägen svara som om tjänsten inte gick att nå (eller inte, med `false`).
+    pub fn set_vlm_unavailable(&self, down: bool) {
+        self.vlm_unavailable.store(down, Ordering::SeqCst);
     }
 
     /// Antal anrop till `convert`.
@@ -301,6 +313,11 @@ impl Converter for MockConverter {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if let Ok(mut v) = self.converted.lock() {
                 v.push(file.source_path.clone());
+            }
+            if opts.route == Route::Vlm && self.vlm_unavailable.load(Ordering::SeqCst) {
+                return Err(ConvertError::Unavailable(
+                    "granite-vlm kunde inte nås (mock)".to_owned(),
+                ));
             }
             if self.fail.contains(&file.source_path) {
                 return Err(ConvertError::Failed(format!(

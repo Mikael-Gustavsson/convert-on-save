@@ -65,6 +65,11 @@ pub struct MetaRecord {
     pub version: String,
     /// När indexet senast skrevs (RFC 3339, UTC).
     pub updated_at: String,
+    /// Målträdets identitet (slumpat id, skapas vid första körningen och behålls).
+    /// Journalen i `state_dir` bär samma id i sin första rad, så att en journal från ett
+    /// annat `DST` aldrig spelas upp här (granskningsfix 4, 2026-12-11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dst_id: Option<String>,
 }
 
 impl Default for MetaRecord {
@@ -75,6 +80,7 @@ impl Default for MetaRecord {
             tool: TOOL_NAME.to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             updated_at: String::new(),
+            dst_id: None,
         }
     }
 }
@@ -122,7 +128,8 @@ pub struct DocRecord {
     pub collides_with: Option<String>,
     /// Källfilens storlek i byte.
     pub source_size: u64,
-    /// Källfilens mtime (RFC 3339, UTC).
+    /// Källfilens mtime (RFC 3339, UTC, med nanosekunder när filsystemet har dem, se
+    /// [`format_mtime`]). Äldre poster har sekundprecision.
     pub source_mtime: String,
     /// SHA-256 av källfilen.
     pub source_sha256: String,
@@ -156,6 +163,16 @@ pub struct DocRecord {
     /// Verktygs- och modellversioner, t.ex. `docling`, `granite`, `docmirror`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub versions: BTreeMap<String, String>,
+    /// En bild eller VLM-vägen föll tillbaka på grund av ett transportfel (tjänsten nåddes
+    /// inte, tidsgräns, 5xx efter omförsök). Dokumentet konverteras om vid nästa körning
+    /// (som `failed`), men innehållet (native-resultat, raster) är skrivet under tiden
+    /// (granskningsfix 5, 2026-12-11).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub needs_retry: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Bildens klass.
@@ -244,6 +261,25 @@ pub fn format_timestamp(t: SystemTime) -> String {
     )
 }
 
+/// Formaterar en källfils mtime med full precision: RFC 3339 i UTC med nio decimaler
+/// när tidpunkten har bråkdelar av sekunder (`2026-12-10T14:03:22.123456789Z`), annars
+/// som [`format_timestamp`] (`2026-12-10T14:03:22Z`). Filsystem med sekundupplösning ger
+/// därmed samma sträng som äldre poster; en äldre post med sekundprecision mot en mtime
+/// med bråkdelar går den långsamma vägen (SHA-256) och skrivs inte om när innehållet är
+/// detsamma (granskningsfix 11, 2026-12-11).
+pub fn format_mtime(t: SystemTime) -> String {
+    let nanos = t
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let base = format_timestamp(t);
+    if nanos == 0 {
+        return base;
+    }
+    let stem = base.strip_suffix('Z').unwrap_or(&base);
+    format!("{stem}.{nanos:09}Z")
+}
+
 /// Dagar sedan 1970-01-01 till (år, månad, dag) i proleptisk gregoriansk kalender
 /// (Howard Hinnants algoritm).
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -271,6 +307,16 @@ mod tests {
         assert_eq!(format_timestamp(t), "2026-12-01T14:03:22Z");
         let leap = UNIX_EPOCH + Duration::from_secs(951_782_400); // 2000-02-29
         assert_eq!(format_timestamp(leap), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn review_11_mtime_keeps_nanoseconds() {
+        let t = UNIX_EPOCH + Duration::new(1_796_133_802, 123_456_789);
+        assert_eq!(format_mtime(t), "2026-12-01T14:03:22.123456789Z");
+        let whole = UNIX_EPOCH + Duration::from_secs(1_796_133_802);
+        assert_eq!(format_mtime(whole), "2026-12-01T14:03:22Z");
+        let small = UNIX_EPOCH + Duration::new(1_796_133_802, 5);
+        assert_eq!(format_mtime(small), "2026-12-01T14:03:22.000000005Z");
     }
 
     #[test]

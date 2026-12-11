@@ -351,6 +351,16 @@ Gör en commit efter varje steg med ett beskrivande meddelande.
 - **Foton (2026-12-10):** foton vektoriseras inte. De ligger kvar i det rasterformat Docling levererar (eller källfilens format för fristående bilder) under `_assets/`. Samma reserv gäller när vektorisering misslyckas.
 - **`--force` och tidsstämpel (2026-12-10):** `converted_at` ligger kvar i frontmatter. `--force` skriver alltid om alla `.md`-filer, eftersom verktyget utvecklas och nya egenskaper ska slå igenom. Dyr SVG-generering upprepas bara när `svg_params` ändrats eller med `--force-svg`.
 - **Ingen lokal byggmiljö (2026-12-10):** allt bygge, test och lint sker i flerstegsbyggen och containrar.
+- **Skrivfel per fil (2026-12-11):** kan en `.md` inte skrivas (för långt namn, ogiltigt tecken, en fil eller katalog i vägen) listas filen som misslyckad (slutkod 2). Ingen indexpost skrivs för det nya resultatet och filen försöks igen nästa körning. Bara fel i index, journal eller `DST` som helhet avbryter körningen.
+- **Tecken i målsökvägen (2026-12-11):** `\` blir `＼` (U+FF3C) och styrtecken blir `�` (U+FFFD) i `.md`-sökvägen. `source_path` och `source_url` är alltid exakta.
+- **En state-volym per `DST` (2026-12-11):** `DST` får ett id (`_meta.dst_id`) som står i journalens huvud. En journal som hör till ett annat `DST` avbryter körningen, om den inte körs med `--discard-journal`. `state_dir` och `DST` får inte ligga i varandra eller i `SRC`, och `SRC` inte i dem. Kontrollen görs på kanoniska sökvägar.
+- **Omförsök efter transportfel (2026-12-11):** når docmirror inte VLM- eller SVG-tjänsten (tidsgräns, 5xx efter omförsök) skrivs innehållet ändå (`partial`) och dokumentet markeras `needs_retry` i indexet. Det konverteras om vid nästa körning tills det lyckas. Ett ogiltigt modellsvar försöks inte igen med samma `svg_params`.
+- **Nedstängning (2026-12-11):** vid SIGTERM/SIGINT startas inga nya filer. Pågående filer får `shutdown_grace_secs` på sig, sedan skrivs kontrollpunkt och körningen avslutas med slutkod 130. Vid SIGKILL eller strömavbrott återställs invarianterna av avstämningen vid nästa start: journalen spelas upp och temporärfiler, föräldralösa assets och `.md` utan post tas bort eller konverteras om.
+- **Ändringsdetektering (2026-12-11):** `source_mtime` lagras med nanosekunder. Filer med mtime nära körningens start kontrolleras alltid med SHA-256.
+- **Oläsbara källor (2026-12-11):** utdata för kataloger och filer i `SRC` som inte kunde läsas behålls i körningen, även med `--prune`, och listas som varning.
+- **Storleksgräns (2026-12-11):** källfiler större än `max_file_size` (standard 512 MiB) konverteras inte. De får en `.md` med status `unsupported` och orsaken "filen är större än max_file_size".
+- **Markörer i källtext (2026-12-11):** text i källan som ser ut som `<!-- docmirror:` eller `<!-- /docmirror:` skrivs som `&lt;!-- docmirror:` och kan inte förväxlas med verktygets markörer.
+- **Undantag (2026-12-11):** `exclude`, temp-mönster och markörfilen jämförs i Unicode NFC och (standard, `exclude_case_insensitive`) skiftlägesokänsligt. Reserverade namn i `SRC`-roten som är undantagna stoppar inte körningen.
 
 ## Utanför PoC:n
 

@@ -129,7 +129,11 @@ pub struct Config {
     /// Följ symlänkar (standard: nej).
     pub follow_symlinks: bool,
     /// Glob-mönster (relativa `SRC`) som undantas helt: ingen `.md`, ingen indexpost.
+    /// Jämförs mot sökvägens NFC-form.
     pub exclude: Vec<String>,
+    /// Jämför `exclude`, `temp_file_patterns` och markörfilens namn skiftlägesokänsligt
+    /// (granskningsfix 7).
+    pub exclude_case_insensitive: bool,
     /// Markörfil som undantar katalogen den ligger i och allt under den.
     pub ignore_marker: String,
     /// Temporära filer som alltid hoppas över (glob mot filnamnet).
@@ -140,6 +144,12 @@ pub struct Config {
     pub checkpoint_interval: usize,
     /// Katalog för journal, loggar, rapporter och cache (aldrig inuti `DST`).
     pub state_dir: PathBuf,
+    /// Källfiler större än så här (byte) konverteras inte (status `unsupported`,
+    /// granskningsfix 14).
+    pub max_file_size: u64,
+    /// Sekunder som pågående filer får på sig efter SIGTERM/SIGINT innan de avbryts
+    /// (granskningsfix 9).
+    pub shutdown_grace_secs: u64,
     /// Textnormalisering.
     pub normalize: NormalizeConfig,
     /// Bildflöde.
@@ -162,11 +172,14 @@ impl Default for Config {
             include_hidden: false,
             follow_symlinks: false,
             exclude: Vec::new(),
+            exclude_case_insensitive: true,
             ignore_marker: ".docmirror-ignore".to_owned(),
             temp_file_patterns: vec!["~$*".to_owned(), ".~lock.*#".to_owned(), "*.tmp".to_owned()],
             workers: 4,
             checkpoint_interval: 50,
             state_dir: PathBuf::from("/state"),
+            max_file_size: 512 * 1024 * 1024,
+            shutdown_grace_secs: 60,
             normalize: NormalizeConfig::default(),
             images: ImagesConfig::default(),
             http: HttpConfig::default(),
@@ -316,6 +329,8 @@ pub struct DoclingConfig {
     pub picture_ocr: bool,
     /// Hoppa över sidhuvud och sidfot (`page_header`/`page_footer`).
     pub skip_page_furniture: bool,
+    /// Största tillåtna svar från Docling i byte; större ger `failed` (granskningsfix 14).
+    pub max_response_bytes: u64,
 }
 
 impl Default for DoclingConfig {
@@ -331,6 +346,7 @@ impl Default for DoclingConfig {
             picture_classification: true,
             picture_ocr: true,
             skip_page_furniture: true,
+            max_response_bytes: 256 * 1024 * 1024,
         }
     }
 }
@@ -574,6 +590,11 @@ impl Config {
         }
         positive("workers", self.workers as u64)?;
         positive("checkpoint_interval", self.checkpoint_interval as u64)?;
+        positive("max_file_size", self.max_file_size)?;
+        positive(
+            "docling.max_response_bytes",
+            self.docling.max_response_bytes,
+        )?;
 
         ratio(
             "images.classification.min_confidence",

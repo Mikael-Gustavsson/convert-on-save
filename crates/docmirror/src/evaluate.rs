@@ -416,6 +416,7 @@ pub fn run(
                         force: opts.force,
                         force_svg: opts.force_svg,
                         prune: opts.prune,
+                        discard_journal: false,
                     };
                     match pipeline::run_blocking(&run_opts, &cfg, &services) {
                         Ok(s) => summary = Some(s),

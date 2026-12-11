@@ -29,6 +29,10 @@ follow_symlinks = false
 # det bort vid nästa körning.
 exclude = []
 
+# Jämför exclude, temp_file_patterns och markörfilens namn skiftlägesokänsligt.
+# Mönster och sökvägar jämförs alltid i Unicode NFC (källor från macOS/SMB är ofta NFD).
+exclude_case_insensitive = true
+
 # Markörfil: en katalog som innehåller filen hoppas över med allt under sig.
 ignore_marker = ".docmirror-ignore"
 
@@ -44,6 +48,14 @@ checkpoint_interval = 50
 
 # Journal, loggar, rapporter och cache. Får aldrig ligga inuti målträdet.
 state_dir = "/state"
+
+# Källfiler större än så här (byte) konverteras inte: de får en .md med status
+# unsupported och orsaken "filen är större än max_file_size". 512 MiB.
+max_file_size = 536870912
+
+# Vid SIGTERM/SIGINT schemaläggs inga nya filer; filer som håller på får så här många
+# sekunder på sig innan de avbryts. Därefter kontrollpunkt och slutkod 130.
+shutdown_grace_secs = 60
 
 # Textnormalisering så att rg hittar det man förväntar sig. Varje regel kan stängas
 # av. Påverkar aldrig source_path eller source_url.
@@ -99,6 +111,7 @@ ocr_lang = "swe"
 picture_classification = true  # Doclings bildklassificerare (26 klasser)
 picture_ocr = true             # text i bilder blir sökbar text i .md
 skip_page_furniture = true     # hoppa över sidhuvud och sidfot (page_header/page_footer)
+max_response_bytes = 268435456 # största svar från Docling (byte, 256 MiB); större -> failed
 
 [vlm]
 # VLM-vägen (Granite Docling V2 i granite-vlm). Flagga: --no-vlm / DOCMIRROR_NO_VLM.
@@ -136,5 +149,6 @@ temperature = 0.0          # Unlimited-SVG rekommenderar 0–0,3 för diagram oc
 retry_temperature = 0.3    # det enda omförsöket; 0 skulle ge samma svar igen
 max_tokens = 30000
 max_svg_bytes = 1048576    # större SVG räknas som misslyckad -> originalraster
+# Svar från svg-worker får vara högst 8 MiB + max_svg_bytes (JSON-omslaget runt SVG:n).
 timeout_secs = 1800
 max_concurrency = 1        # svg-worker körs med --max-num-seqs 1

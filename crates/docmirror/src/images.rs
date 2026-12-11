@@ -234,6 +234,10 @@ pub trait AssetLookup: Send + Sync {
     /// samtidig uppgift hann registrera först (då ska anroparen använda det och ta
     /// bort sin egen fil).
     fn remember(&self, asset: &AssetRecord) -> AssetRecord;
+    /// Ersätter ett befintligt asset (samma id) med en ändrad post, t.ex. ett raster som
+    /// nu är `vector_failed` (granskningsfix 10), så att senare bilder i körningen ser
+    /// ändringen. Standard: inget.
+    fn replace(&self, _asset: &AssetRecord) {}
 }
 
 /// Sammanhang för en bild.
@@ -286,6 +290,10 @@ pub struct ProcessedImage {
     /// Vektoriseringen misslyckades (orsak) och bilden lagrades som raster; dokumentet
     /// blir `partial`.
     pub vector_failed: Option<String>,
+    /// Bilden föll tillbaka på grund av ett transportfel (tjänsten nåddes inte,
+    /// tidsgräns, 5xx efter omförsök): dokumentet ska konverteras om nästa körning
+    /// (`needs_retry` i `doc`-posten, granskningsfix 5).
+    pub needs_retry: bool,
 }
 
 impl ProcessedImage {
@@ -295,6 +303,7 @@ impl ProcessedImage {
             link_target_path: None,
             status: ImageStatus::Skipped { reason },
             vector_failed: None,
+            needs_retry: false,
         }
     }
 
@@ -304,6 +313,7 @@ impl ProcessedImage {
             link_target_path: None,
             status: ImageStatus::Failed { reason },
             vector_failed: None,
+            needs_retry: false,
         }
     }
 }
@@ -413,7 +423,7 @@ impl RasterProcessor {
         let (width, height) = dims.unwrap_or((0, 0));
         let sha = fsio::sha256_hex(&img.bytes);
 
-        if let Some(existing) = ctx.assets.find_raster(&sha) {
+        if let Some(mut existing) = ctx.assets.find_raster(&sha) {
             let abs = ctx.dst.join(&existing.path);
             if abs.symlink_metadata().is_err() {
                 fsio::write_atomic(&abs, &img.bytes).map_err(|source| ImageError::Io {
@@ -421,11 +431,26 @@ impl RasterProcessor {
                     source,
                 })?;
             }
+            // Granskningsfix 10: ett ogiltigt modellsvar (vector_failed med svg_params)
+            // för en bild som redan har ett raster (t.ex. från en körning med --no-svg)
+            // uppdaterar den posten, så att samma dyra anrop inte görs vid varje
+            // omkonvertering. Samma id och fil; bara märkningen ändras.
+            if meta.status == AssetStatus::VectorFailed
+                && meta.svg_params.is_some()
+                && (existing.status != AssetStatus::VectorFailed
+                    || existing.svg_params != meta.svg_params)
+            {
+                existing.status = AssetStatus::VectorFailed;
+                existing.svg_params = meta.svg_params.clone();
+                existing.kind = meta.kind;
+                ctx.assets.replace(&existing);
+            }
             return Ok(ProcessedImage {
                 link_target_path: Some(existing.path.clone()),
                 asset: Some(existing),
                 status: ImageStatus::Stored { reused: true },
                 vector_failed: None,
+                needs_retry: false,
             });
         }
 
@@ -459,6 +484,7 @@ impl RasterProcessor {
                 asset: Some(canonical),
                 status: ImageStatus::Stored { reused: true },
                 vector_failed: None,
+                needs_retry: false,
             });
         }
         Ok(ProcessedImage {
@@ -466,6 +492,7 @@ impl RasterProcessor {
             link_target_path: Some(path),
             status: ImageStatus::Stored { reused: false },
             vector_failed: None,
+            needs_retry: false,
         })
     }
 }

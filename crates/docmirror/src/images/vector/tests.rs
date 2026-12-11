@@ -84,6 +84,9 @@ impl AssetLookup for Lookup {
         c.insert(0, asset.clone());
         asset.clone()
     }
+    fn replace(&self, asset: &AssetRecord) {
+        self.remember(asset);
+    }
 }
 
 async fn start(svg: SvgBehavior, huge: usize) -> (SocketAddr, Recorded) {
@@ -433,4 +436,102 @@ fn fr16_svg_params_stable_and_sensitive() {
     s.timeout_secs = 1;
     s.max_concurrency = 3;
     assert_eq!(svg_params(&s), base);
+}
+
+/// Granskningsfix 5: transportfel (tjänsten nås inte) markerar bilden för omförsök;
+/// ett ogiltigt modellsvar gör det inte.
+#[tokio::test]
+async fn review_05_transport_failure_marks_needs_retry_but_invalid_svg_does_not() {
+    let addr = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap()
+    };
+    let p = processor(&config(addr));
+    let dir = tempfile::tempdir().unwrap();
+    let lookup = Lookup::default();
+    let out = p
+        .process(&diagram(), &ctx(dir.path(), &lookup))
+        .await
+        .unwrap();
+    assert!(
+        out.needs_retry,
+        "unreachable svg-worker is a transport failure"
+    );
+    assert!(out.vector_failed.unwrap().contains("försöks igen"));
+
+    let (addr, _) = start(SvgBehavior::Broken, 0).await;
+    let p = processor(&config(addr));
+    let lookup = Lookup::default();
+    let out = p
+        .process(&diagram(), &ctx(dir.path(), &lookup))
+        .await
+        .unwrap();
+    assert!(out.vector_failed.is_some());
+    assert!(!out.needs_retry, "invalid model output is not retried");
+}
+
+/// Granskningsfix 10: misslyckas vektoriseringen för en bild som redan har ett
+/// rasterasset (t.ex. från en körning med `--no-svg`) uppdateras den posten till
+/// `vector_failed` med aktuella `svg_params`, så att anropet inte upprepas.
+#[tokio::test]
+async fn review_10_failed_vectorization_updates_existing_raster_record() {
+    let (addr, rec) = start(SvgBehavior::Broken, 0).await;
+    let c = config(addr);
+    let p = processor(&c);
+    let dir = tempfile::tempdir().unwrap();
+    let img = diagram();
+
+    // Körning med --no-svg: raster med status ok och utan svg_params.
+    let first = Lookup::default();
+    let mut cx = ctx(dir.path(), &first);
+    cx.no_svg = true;
+    let raster = p.process(&img, &cx).await.unwrap().asset.unwrap();
+    assert_eq!(
+        (raster.status, raster.svg_params.clone()),
+        (AssetStatus::Ok, None)
+    );
+    assert_eq!(requests(&rec).len(), 0);
+
+    // Nästa körning med SVG: två anrop, ogiltigt svar, samma asset blir vector_failed.
+    let second = Lookup::with_base(vec![raster.clone()]);
+    let out = p.process(&img, &ctx(dir.path(), &second)).await.unwrap();
+    let a = out.asset.unwrap();
+    assert_eq!(a.key, raster.key);
+    assert_eq!(a.path, raster.path);
+    assert_eq!(a.status, AssetStatus::VectorFailed);
+    assert_eq!(a.svg_params.as_deref(), Some(p.params()));
+    assert!(!out.needs_retry);
+    assert_eq!(requests(&rec).len(), 2);
+
+    // Körningen därefter (indexet har den uppdaterade posten): inget nytt anrop.
+    let third = Lookup::with_base(second.all());
+    let out = p.process(&img, &ctx(dir.path(), &third)).await.unwrap();
+    assert_eq!(out.asset.unwrap().key, raster.key);
+    assert!(out.vector_failed.is_some());
+    assert_eq!(requests(&rec).len(), 2);
+}
+
+/// Granskningsfix 14: svaret från svg-worker läses med en övre gräns; ett för stort svar
+/// är ett ogiltigt modellsvar (inget transportfel).
+#[tokio::test]
+async fn review_14_svg_response_over_limit_is_rejected() {
+    use crate::clients::svg::{SvgClient, SvgClientError};
+    let (addr, _) = start(SvgBehavior::Huge, 64 * 1024).await;
+    let c = config(addr);
+    let http = crate::clients::http::HttpService::new(
+        "svg-worker",
+        &c.http,
+        std::time::Duration::from_secs(10),
+        1,
+    )
+    .unwrap();
+    let client = SvgClient::new(http, &c.svg.url, &c.svg.model).with_max_response_bytes(4096);
+    let err = client
+        .complete("data:image/png;base64,AAAA", 0.0, 100)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, SvgClientError::TooLarge { limit: 4096 }),
+        "{err}"
+    );
 }

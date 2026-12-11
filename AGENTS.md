@@ -378,3 +378,28 @@ Implementationsval i WP9 (2026-12-10/11):
 - WP7, bara på GPU: `gpu_live_svg`, att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
 - WP8, bara på GPU: `evaluate` i profilen `gpu` med riktiga modeller (andel bildtext som `<text>` i Unlimited-SVG:s utdata, SVG-storlekar, VLM-tider per sida, 500M mot 2B), och manuella iakttagelser i rapporten. `resvg` renderar inte text i `FROM scratch` (inga typsnitt); vill man se texten i PNG:erna kan rapporten köras med `--no-convert` i en avbild med typsnitt.
 - Klassificeringens tröskelvärden (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) är kalibrerade på fyra syntetiska bilder; utvärderingen (WP8) ska pröva dem på verkliga foton, JPEG-diagram och skannade sidor.
+
+## Granskningsfixar (2026-12-11)
+
+Regressionstester heter `review_NN_*` (NN = fyndets nummer).
+
+1. **Skrivfel för en `.md`** (ENAMETOOLONG, ENOTDIR, en katalog i vägen) är ett fel för just den filen. `.md` skrivs nu i huvudloopen (`pipeline::commit`) i ordningen assets → `.md` → `doc`-post. Misslyckas skrivningen skrivs ingen post. En befintlig post får `needs_retry`, filen listas som `failed` (slutkod 2) och försöks igen nästa körning. `reconcile` räknar en `.md` som är en katalog som saknad.
+2. **`\` och styrtecken i källnamn** blir U+FF3C respektive U+FFFD i målsökvägen (`paths::target_base`). `source_path`/`source_url` är exakta. En post som inte kan journalföras (`Index::check_doc`) är ett fel för den filen. Bara journal- och indexfel (`IndexError::is_fatal`) avbryter körningen.
+3. **`check_layout`** jämför kanoniska sökvägar: närmaste befintliga förfader kanoniseras och resten läggs till lexikalt. Avvisas: `DST` = `SRC`, `DST` i `SRC`, `SRC` i `DST`, `state_dir` i `SRC` eller i (eller =) `DST`, och `SRC` i `state_dir`.
+4. **Journalen hör till ett `DST`.** `_meta.dst_id` skapas vid första öppningen och skrivs som journalhuvud. En främmande journal avvisas, eller kastas med `--discard-journal`. En journal utan huvud (äldre version) godtas. Använd en state-volym per `DST`.
+5. **`needs_retry`** sätts i `doc`-posten (serde-standard `false`, utelämnas då) vid transportfel: svg-worker eller granite-vlm nås inte, tidsgräns, eller 502–504 efter omförsöken. Det gäller `ConvertError::Unavailable` och `ProcessedImage::needs_retry`. Dokumentet blir `partial` och konverteras om varje körning tills det lyckas. Ett ogiltigt modellsvar blir `vector_failed` med `svg_params` och försöks inte igen med samma parametrar.
+6. **Borttagning av gamla `.md` och `.md` utan post** skonar en fil som bara skiljer sig i skiftläge eller Unicode-form från en planerad `.md` (`paths::fold_key`), om den är samma fil (dev+inode; går det inte att avgöra tas den inte bort).
+7. **`exclude`, temp-mönster och markörfilen** jämförs i NFC och, med `exclude_case_insensitive = true` (standard), skiftlägesokänsligt.
+8. **Oläsbara kataloger och poster** (`CrawlResult::unreadable`) skyddar sin utdata från `--prune` och från hanteringen av försvunna källor i körningen. De listas som varning i sammanfattningen.
+9. **SIGTERM/SIGINT** (tokio-featuren `signal`, som drar in `signal-hook-registry`, MIT/Apache-2.0): inga nya filer schemaläggs och pågående får `shutdown_grace_secs` (60) på sig. Sedan skrivs kontrollpunkt och körningen avslutas med slutkod 130. Vid fatalt fel skrivs kontrollpunkt om det går. Compose har `init: true` och `stop_grace_period: 90s`. Testbart via `pipeline::run_until`.
+10. **Misslyckad vektorisering** av en bild som redan har ett raster (t.ex. från `--no-svg`) uppdaterar rasterposten till `vector_failed` med aktuella `svg_params` (`AssetLookup::replace`).
+11. **`source_mtime` lagras med nanosekunder** (`format_mtime`). Äldre poster i sekunder faller tillbaka på SHA-256: bara posten uppdateras, `.md` skrivs inte om. Filer med mtime mindre än 2 s före crawlningen (eller i framtiden) kontrolleras alltid med hash.
+12. **Text i HTML-kommentarer** delas upp tills inget `--` finns kvar.
+13. **Markörlik text i innehållet** (`<!-- docmirror:`, `<!-- /docmirror:`) skrivs som `&lt;!-- …` (`writer::neutralize_markers`). Det gäller stycken, rubriker, listor, tabellceller, kod, bildtexter och bildtextblock.
+14. **Storleksgränser:**
+    - `max_file_size` (512 MiB): större källfiler blir `unsupported` med orsaken "filen är större än max_file_size". Höjs gränsen konverteras de.
+    - `docling.max_response_bytes` (256 MiB).
+    - svg-worker-svar: högst 8 MiB + `svg.max_svg_bytes`, annars ogiltigt modellsvar.
+    - Svar läses i bitar med gräns (`http::read_body_limited`). Begäranskroppar delas som `bytes::Bytes` mellan omförsöken, och TIFF-uppdelning körs i `spawn_blocking`.
+    - Ny direkt beroende: `bytes` (fanns redan i trädet via reqwest/hyper).
+15. **Reserverade namn i `SRC`-roten** kontrolleras efter `exclude` och markörfilen. Felmeddelandet föreslår att man byter namn eller lägger till namnet i `exclude`.

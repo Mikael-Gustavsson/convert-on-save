@@ -546,3 +546,64 @@ async fn wp6_vlm_request_carries_selected_model() {
     ));
     assert!(!b[1].contains("vlm_model"), "{}", b[1]);
 }
+
+/// Granskningsfix 14: Doclings svar läses med en övre gräns; större svar blir `Failed`
+/// utan att hela kroppen tas in.
+#[tokio::test]
+async fn review_14_docling_response_over_limit_fails() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(json(vec![b' '; 10_000]))
+        .mount(&server)
+        .await;
+    let err = client(&server, DoclingBackend::Rs)
+        .with_max_response_bytes(1_000)
+        .convert(&request("pdf", Route::Native))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, DoclingError::Failed(m) if m.contains("max_response_bytes")),
+        "{err}"
+    );
+}
+
+/// Granskningsfix 5: 503 även efter omförsöken är ett transportfel (`Unavailable`), som
+/// konverteraren ger vidare som `ConvertError::Unavailable` (dokumentet försöks igen).
+#[tokio::test]
+async fn review_05_503_after_retries_is_unavailable() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let err = client(&server, DoclingBackend::Rs)
+        .convert(&request("pdf", Route::Native))
+        .await
+        .unwrap_err();
+    assert!(matches!(&err, DoclingError::Unavailable(_)), "{err}");
+    // Konverteringsvägen: anslutningsfel ger Unavailable.
+    let unreachable = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    let c = client_at(&unreachable, DoclingBackend::Rs, Duration::from_secs(2));
+    let e = c.convert(&request("pdf", Route::Native)).await.unwrap_err();
+    assert!(matches!(e, DoclingError::Http(_)), "{e}");
+}
+
+/// Granskningsfix 5: konverteraren ger `ConvertError::Unavailable` när Docling svarar
+/// 503 efter omförsöken, så att pipelinen kan markera dokumentet för omförsök.
+#[tokio::test]
+async fn review_05_converter_maps_503_to_unavailable() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let file = source("bilder/organisationsschema.png", "png");
+    let err = converter(&server)
+        .convert(&file, &opts(Route::Native))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ConvertError::Unavailable(_)), "{err}");
+}

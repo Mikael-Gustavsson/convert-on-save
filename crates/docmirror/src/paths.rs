@@ -39,7 +39,7 @@ pub const COLLISION_ID_CHARS: usize = 6;
 pub enum PathError {
     /// `SRC`-roten innehåller ett namn som är reserverat i `DST`-roten.
     #[error(
-        "source root contains `{name}`, which is reserved in the target root (reserved: _index.jsonl, _assets); rename or exclude it"
+        "source root contains `{name}`, which is reserved in the target root (reserved: _index.jsonl, _assets); rename it, or add `{name}` to `exclude` in the configuration"
     )]
     ReservedName {
         /// Namnet så som det heter i `SRC`.
@@ -79,9 +79,31 @@ pub fn fold_key(path: &str, case_insensitive: bool) -> String {
     }
 }
 
-/// Målsökvägen i `DST` för en källfil: `NFC(source_path) + ".md"`, utan kollisionshantering.
+/// Ersättning för `\` i målsökvägar (U+FF3C FULLWIDTH REVERSE SOLIDUS).
+pub const BACKSLASH_REPLACEMENT: char = '\u{ff3c}';
+/// Ersättning för styrtecken i målsökvägar (U+FFFD REPLACEMENT CHARACTER).
+pub const CONTROL_REPLACEMENT: char = '\u{fffd}';
+
+/// Källsökvägen som målsökväg utan ändelse: NFC, och tecken som är giltiga i ett
+/// Linux-filnamn men inte i en säker relativ målsökväg ([`is_safe_relative`]) eller som
+/// ställer till det för verktyg, ersätts deterministiskt (granskningsfix 2, 2026-12-11):
+/// `\` → U+FF3C (`＼`), styrtecken (U+0000–U+001F, U+007F–U+009F) → U+FFFD. `source_path`
+/// och `source_url` behåller originalnamnet exakt; bara `.md`-sökvägen påverkas.
+pub fn target_base(source_path: &str) -> String {
+    nfc(source_path)
+        .chars()
+        .map(|c| match c {
+            '\\' => BACKSLASH_REPLACEMENT,
+            c if c.is_control() => CONTROL_REPLACEMENT,
+            c => c,
+        })
+        .collect()
+}
+
+/// Målsökvägen i `DST` för en källfil: [`target_base`]`(source_path) + ".md"`, utan
+/// kollisionshantering.
 pub fn md_path_for(source_path: &str) -> String {
-    let mut s = nfc(source_path);
+    let mut s = target_base(source_path);
     s.push_str(MD_EXTENSION);
     s
 }
@@ -122,7 +144,7 @@ where
     // Kataloger i målträdet (vikta), så att en fil inte kan få samma namn som en katalog.
     let mut dir_owner: HashMap<String, &str> = HashMap::new();
     for src in &sorted {
-        let folded = fold_key(src, case_insensitive);
+        let folded = fold_key(&target_base(src), case_insensitive);
         let mut end = 0;
         while let Some(pos) = folded[end..].find('/') {
             end += pos;
@@ -159,7 +181,7 @@ where
             }),
             Some(winner) => {
                 let id = doc_id(src);
-                let base = nfc(src);
+                let base = target_base(src);
                 let mut chosen = None;
                 for len in COLLISION_ID_CHARS..=Id::LEN {
                     let candidate = format!("{base}~{}{MD_EXTENSION}", &id.as_str()[..len]);
@@ -213,7 +235,15 @@ where
 
 /// Läser `SRC`-roten och kontrollerar reserverade namn (FR-18). Anropas innan något
 /// skrivs till `DST`. Namn som inte är giltig UTF-8 kan inte vara reserverade och hoppas över.
-pub fn check_reserved_in_src(src: &Path, case_insensitive: bool) -> Result<(), PathError> {
+///
+/// `excluded(name)` avgör om en post i roten är undantagen (`exclude`, markörfil i roten);
+/// undantagna poster speglas inte och kan därför inte krocka (granskningsfix 15,
+/// 2026-12-11).
+pub fn check_reserved_in_src(
+    src: &Path,
+    case_insensitive: bool,
+    excluded: impl Fn(&str) -> bool,
+) -> Result<(), PathError> {
     let io_err = |source| PathError::Io {
         path: src.display().to_string(),
         source,
@@ -221,7 +251,9 @@ pub fn check_reserved_in_src(src: &Path, case_insensitive: bool) -> Result<(), P
     let mut names = Vec::new();
     for entry in fs::read_dir(src).map_err(io_err)? {
         let entry = entry.map_err(io_err)?;
-        if let Some(name) = entry.file_name().to_str() {
+        if let Some(name) = entry.file_name().to_str()
+            && !excluded(name)
+        {
             names.push(name.to_owned());
         }
     }
@@ -590,10 +622,47 @@ mod tests {
         fs::create_dir_all(dir.path().join("sub/_assets")).unwrap();
         fs::write(dir.path().join("sub/_index.jsonl"), b"").unwrap();
         // Längre ner i trädet är namnen inte reserverade.
-        assert!(check_reserved_in_src(dir.path(), true).is_ok());
+        assert!(check_reserved_in_src(dir.path(), true, |_| false).is_ok());
         fs::create_dir(dir.path().join("_assets")).unwrap();
-        let err = check_reserved_in_src(dir.path(), true).unwrap_err();
+        let err = check_reserved_in_src(dir.path(), true, |_| false).unwrap_err();
         assert!(err.to_string().contains("_assets"));
+    }
+
+    /// Granskningsfix 15: en undantagen post i roten krockar inte, och meddelandet
+    /// säger hur man undantar den.
+    #[test]
+    fn review_15_excluded_reserved_root_entry_is_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("_assets")).unwrap();
+        fs::write(dir.path().join("_index.jsonl"), b"").unwrap();
+        let err = check_reserved_in_src(dir.path(), true, |n| n == "_assets").unwrap_err();
+        assert!(err.to_string().contains("_index.jsonl"), "{err}");
+        assert!(err.to_string().contains("to `exclude`"), "{err}");
+        assert!(
+            check_reserved_in_src(dir.path(), true, |n| n == "_assets" || n == "_index.jsonl")
+                .is_ok()
+        );
+    }
+
+    /// Granskningsfix 2: `\` och styrtecken (giltiga i Linux-filnamn) ersätts
+    /// deterministiskt i målsökvägen, så att den alltid är en säker relativ sökväg.
+    #[test]
+    fn review_02_backslash_and_control_chars_are_mapped_in_target() {
+        assert_eq!(md_path_for("a\\b.pdf"), "a\u{ff3c}b.pdf.md");
+        assert_eq!(
+            md_path_for("dir/x\ty\u{7}.txt"),
+            "dir/x\u{fffd}y\u{fffd}.txt.md"
+        );
+        for src in ["a\\b.pdf", "x\ny", "\\\\", "d/e\u{1b}f"] {
+            assert!(is_safe_relative(&md_path_for(src)), "{src:?}");
+        }
+        // Ersättningen kan krocka med ett namn som redan har tecknet: suffix som vanligt.
+        let srcs = ["a\\b", "a\u{ff3c}b"];
+        let ids = [("a\u{ff3c}b", "3fq7k2m9x4hd8nwr1c6vbt0yz0")];
+        let plan = plan_targets(&srcs, false, fixed_ids(&ids));
+        assert_eq!(plan[0].md, "a\u{ff3c}b.md");
+        assert_eq!(plan[1].md, "a\u{ff3c}b~3fq7k2.md");
+        assert!(plan.iter().all(|t| is_safe_relative(&t.md)));
     }
 
     #[test]

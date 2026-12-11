@@ -18,9 +18,13 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::clients::http::{HttpError, HttpService, error_chain};
+use crate::clients::http::{BodyError, HttpError, HttpService, read_body_limited};
 use crate::clients::openai::{self, ModelCheckError};
-use crate::config::Config;
+use crate::config::{Config, SvgConfig};
+
+/// Utrymme för JSON-omslaget runt SVG:n i ett svar från `svg-worker` (8 MiB); gränsen
+/// för hela svaret är detta plus `svg.max_svg_bytes`.
+pub const RESPONSE_OVERHEAD_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Prompten som Unlimited-SVG tränats med.
 pub const PROMPT: &str = "<image> SVG:";
@@ -42,6 +46,13 @@ pub enum SvgClientError {
     /// Svaret var inte ett chat.completion-svar.
     #[error("svg-worker returned an invalid response: {0}")]
     Invalid(String),
+    /// Svaret är större än gränsen (8 MiB + `svg.max_svg_bytes`); räknas som ogiltigt
+    /// modellsvar, inte som transportfel (granskningsfix 14).
+    #[error("svg-worker response is larger than {limit} bytes")]
+    TooLarge {
+        /// Gränsen i byte.
+        limit: u64,
+    },
 }
 
 /// Klienten.
@@ -50,6 +61,7 @@ pub struct SvgClient {
     http: HttpService,
     url: String,
     model: String,
+    max_response_bytes: u64,
 }
 
 /// Anropets kropp (exponerad för tester).
@@ -81,7 +93,8 @@ impl SvgClient {
             Duration::from_secs(config.svg.timeout_secs),
             config.svg.max_concurrency,
         )?;
-        Ok(Self::new(http, &config.svg.url, &config.svg.model))
+        Ok(Self::new(http, &config.svg.url, &config.svg.model)
+            .with_max_response_bytes(RESPONSE_OVERHEAD_BYTES + config.svg.max_svg_bytes))
     }
 
     /// Med given HTTP-tjänst.
@@ -90,7 +103,14 @@ impl SvgClient {
             http,
             url: url.trim_end_matches('/').to_owned(),
             model: model.to_owned(),
+            max_response_bytes: RESPONSE_OVERHEAD_BYTES + SvgConfig::default().max_svg_bytes,
         }
+    }
+
+    /// Största tillåtna svar i byte.
+    pub fn with_max_response_bytes(mut self, limit: u64) -> Self {
+        self.max_response_bytes = limit;
+        self
     }
 
     /// Bas-URL.
@@ -117,7 +137,12 @@ impl SvgClient {
         max_tokens: u32,
     ) -> Result<String, SvgClientError> {
         let url = format!("{}/chat/completions", self.url);
-        let body = request_body(&self.model, data_url, temperature, max_tokens).to_string();
+        // Kroppen delas mellan omförsöken (ingen kopia per försök).
+        let body = bytes::Bytes::from(
+            request_body(&self.model, data_url, temperature, max_tokens)
+                .to_string()
+                .into_bytes(),
+        );
         let resp = self
             .http
             .send(&url, |c| {
@@ -127,10 +152,11 @@ impl SvgClient {
             })
             .await?;
         let status = resp.status();
-        let bytes = resp.bytes().await.map_err(|e| HttpError::Request {
-            service: self.http.name().to_owned(),
-            message: error_chain(&e),
-        })?;
+        let bytes = match read_body_limited(self.http.name(), resp, self.max_response_bytes).await {
+            Ok(b) => b,
+            Err(BodyError::Http(e)) => return Err(e.into()),
+            Err(BodyError::TooLarge { limit }) => return Err(SvgClientError::TooLarge { limit }),
+        };
         if !status.is_success() {
             let text = String::from_utf8_lossy(&bytes);
             return Err(SvgClientError::Status {

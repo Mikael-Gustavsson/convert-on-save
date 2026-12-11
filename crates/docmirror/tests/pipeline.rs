@@ -487,7 +487,7 @@ fn fr15_incremental_runs() {
         .doc_by_source("övrigt/anteckningar.md")
         .unwrap()
         .clone();
-    assert_eq!(doc.source_mtime, docmirror::index::format_timestamp(later));
+    assert_eq!(doc.source_mtime, docmirror::index::format_mtime(later));
 
     // Samma storlek, annat innehåll: konverteras.
     let old = fs::read(&p).unwrap();
@@ -711,7 +711,8 @@ fn fr14_interrupted_run_is_recovered() {
         .unwrap()
         .clone();
     doc.status_reason = Some("från journalen".into());
-    let mut journal = Journal::open(&env.config.state_dir).unwrap();
+    let dst_id = env.index().meta().dst_id.clone().unwrap();
+    let mut journal = Journal::open(&env.config.state_dir, &dst_id).unwrap();
     journal.append(&JournalOp::upsert(doc.clone())).unwrap();
     drop(journal);
     fs::write(
@@ -873,4 +874,394 @@ fn fr08_preflight_failure_aborts_before_converting() {
     let err = pipeline::run_blocking(&env.opts(), &env.config, &services).unwrap_err();
     assert!(err.to_string().contains("not reachable"), "{err}");
     assert!(md_files(&env.dst).is_empty());
+}
+
+// ---------------------------------------------------------------------------------
+// Granskningsfixar (2026-12-11)
+// ---------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------
+
+fn set_mtime(path: &Path, t: SystemTime) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+}
+
+/// Granskningsfix 1: en `.md` som inte kan skrivas (här ENAMETOOLONG) är ett fel för
+/// just den filen: körningen fortsätter, slutkod 2, ingen post, nytt försök nästa gång.
+/// En befintlig post markeras för omförsök.
+#[test]
+fn review_01_md_write_error_is_a_per_file_failure() {
+    let env = Env::new();
+    let long = format!("{}.txt", "a".repeat(250)); // 254 byte; .md-namnet blir 257
+    env.write(&long, b"lang");
+    env.write("ok.txt", b"ok");
+    env.write("y.txt", b"y1");
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 2, "{}", s.to_human());
+    assert_eq!(s.failed.len(), 1);
+    assert_eq!(s.failed[0].source_path, long);
+    assert!(s.failed[0].reason.contains("kunde inte skrivas"));
+    assert_eq!(s.by_status.get("failed"), Some(&1));
+    assert!(env.dst.join("ok.txt.md").is_file());
+    assert!(env.index().doc_by_source(&long).is_none());
+
+    // Nästa körning försöker igen.
+    mock.reset();
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 2);
+    assert_eq!(mock.converted(), [long]);
+
+    // Befintlig post: målet blockeras av en katalog, källan ändras.
+    env.write("y.txt", b"y2");
+    fs::remove_file(env.dst.join("y.txt.md")).unwrap();
+    fs::create_dir(env.dst.join("y.txt.md")).unwrap();
+    fs::write(env.dst.join("y.txt.md/hinder"), b"x").unwrap();
+    let s = pipeline::run_blocking(&env.opts(), &env.config, &services(&mock)).unwrap();
+    assert!(s.failed.iter().any(|f| f.source_path == "y.txt"));
+    assert!(env.index().doc_by_source("y.txt").unwrap().needs_retry);
+    fs::remove_dir_all(env.dst.join("y.txt.md")).unwrap();
+    mock.reset();
+    env.run(&mock);
+    assert!(mock.converted().contains(&"y.txt".to_owned()));
+    let d = env.index().doc_by_source("y.txt").unwrap().clone();
+    assert!(!d.needs_retry);
+    assert!(env.md("y.txt.md").contains("y2"));
+}
+
+/// Granskningsfix 2: `\` och styrtecken i källnamn (giltiga i Linux) mappas i
+/// målsökvägen; `source_path` står kvar exakt.
+#[test]
+fn review_02_backslash_and_control_chars_in_source_names() {
+    let env = Env::new();
+    env.write("a\\b.txt", b"bak");
+    env.write("ctl\u{1}.txt", b"ctl");
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 0, "{}", s.to_human());
+    let ix = env.index();
+    assert_eq!(
+        ix.doc_by_source("a\\b.txt").unwrap().md,
+        "a\u{ff3c}b.txt.md"
+    );
+    assert_eq!(
+        ix.doc_by_source("ctl\u{1}.txt").unwrap().md,
+        "ctl\u{fffd}.txt.md"
+    );
+    assert!(env.dst.join("a\u{ff3c}b.txt.md").is_file());
+    assert!(env.dst.join("ctl\u{fffd}.txt.md").is_file());
+    // Oförändrat vid nästa körning.
+    mock.reset();
+    let s = env.run(&mock);
+    assert_eq!((s.converted, s.unchanged), (0, 2));
+}
+
+/// Granskningsfix 4: en journal som hör till ett annat `DST` avvisas, utom med
+/// `--discard-journal`.
+#[test]
+fn review_04_journal_of_another_target_is_refused() {
+    let env = Env::new();
+    env.write("a.txt", b"a");
+    let mock = Arc::new(MockConverter::new());
+    env.run(&mock);
+    // Avbruten körning mot DST A: en operation kvar i journalen.
+    let ix = env.index();
+    let dst_id = ix.meta().dst_id.clone().unwrap();
+    let doc = ix.doc_by_source("a.txt").unwrap().clone();
+    let mut journal = Journal::open(&env.config.state_dir, &dst_id).unwrap();
+    journal.append(&JournalOp::upsert(doc)).unwrap();
+    drop(journal);
+
+    // Samma state_dir mot ett annat DST.
+    let other = env.dst.with_file_name("dst2");
+    let opts = RunOptions {
+        dst: other.clone(),
+        ..env.opts()
+    };
+    let err = pipeline::run_blocking(&opts, &env.config, &services(&mock)).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("--discard-journal") && msg.contains("per DST"),
+        "{msg}"
+    );
+    assert!(!other.join("a.txt.md").exists());
+    // Torrkörningen avvisar den också.
+    let dry = RunOptions {
+        dry_run: true,
+        ..opts.clone()
+    };
+    assert!(pipeline::run_blocking(&dry, &env.config, &services(&mock)).is_err());
+
+    let s = pipeline::run_blocking(
+        &RunOptions {
+            discard_journal: true,
+            ..opts
+        },
+        &env.config,
+        &services(&mock),
+    )
+    .unwrap();
+    assert_eq!(s.exit_code(), 0);
+    assert_invariants(&other);
+    assert!(other.join("a.txt.md").is_file());
+    // Det ursprungliga DST påverkades inte.
+    assert_invariants(&env.dst);
+}
+
+/// Granskningsfix 5: VLM-tjänsten nås inte → innehållet skrivs (`partial`) med
+/// `needs_retry`, och dokumentet konverteras om tills tjänsten svarar.
+#[test]
+fn review_05_unreachable_vlm_marks_doc_for_retry() {
+    let env = Env::new();
+    env.write("skannad.pdf", b"%PDF-1.4\n%skann\n");
+    let mock = Arc::new(MockConverter::new());
+    mock.set_vlm_unavailable(true);
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 0);
+    let d = env.index().doc_by_source("skannad.pdf").unwrap().clone();
+    assert_eq!(d.status, DocStatus::Partial);
+    assert!(d.needs_retry);
+    assert!(d.status_reason.as_deref().unwrap().contains("försöks igen"));
+
+    // Oförändrad källa men needs_retry: konverteras igen.
+    mock.reset();
+    env.run(&mock);
+    assert!(mock.converted().contains(&"skannad.pdf".to_owned()));
+
+    // Tjänsten svarar: ok, och därefter oförändrad.
+    mock.set_vlm_unavailable(false);
+    mock.reset();
+    env.run(&mock);
+    let d = env.index().doc_by_source("skannad.pdf").unwrap().clone();
+    assert_eq!(d.status, DocStatus::Ok);
+    assert!(!d.needs_retry);
+    mock.reset();
+    let s = env.run(&mock);
+    assert_eq!((s.converted, s.unchanged), (0, 1));
+}
+
+/// Granskningsfix 8: utdata för en källa som inte kan läsas (här en trasig symlänk som
+/// följs) skyddas från `--prune` och listas som varning.
+#[cfg(unix)]
+#[test]
+fn review_08_unreadable_source_output_survives_prune() {
+    let mut env = Env::new();
+    env.config.follow_symlinks = true;
+    let outside = env.src.with_file_name("utanför.txt");
+    fs::write(&outside, b"via symlank").unwrap();
+    std::os::unix::fs::symlink(&outside, env.src.join("b.txt")).unwrap();
+    env.write("a.txt", b"a");
+    let mock = Arc::new(MockConverter::new());
+    env.run(&mock);
+    assert!(env.dst.join("b.txt.md").is_file());
+
+    fs::remove_file(&outside).unwrap();
+    let s = env.run_with(
+        &mock,
+        RunOptions {
+            prune: true,
+            ..env.opts()
+        },
+    );
+    assert_eq!(s.unreadable, ["b.txt"]);
+    assert_eq!(s.removed_docs, 0);
+    assert!(env.dst.join("b.txt.md").is_file());
+    assert!(env.index().doc_by_source("b.txt").is_some());
+    assert!(s.to_human().contains("unreadable in source"));
+}
+
+/// Konverterare som signalerar nedstängning vid första anropet och sedan väntar
+/// `delay` innan den svarar som [`MockConverter`].
+struct SignallingConverter {
+    inner: Arc<MockConverter>,
+    signal: Arc<tokio::sync::Notify>,
+    delay: Duration,
+}
+
+impl docmirror::converters::Converter for SignallingConverter {
+    fn name(&self) -> &str {
+        "signalling"
+    }
+
+    fn convert<'a>(
+        &'a self,
+        file: &'a docmirror::converters::SourceFile,
+        opts: &'a docmirror::converters::ConvertOptions,
+    ) -> BoxFuture<
+        'a,
+        Result<docmirror::model::ConvertedDocument, docmirror::converters::ConvertError>,
+    > {
+        Box::pin(async move {
+            self.signal.notify_one();
+            tokio::time::sleep(self.delay).await;
+            self.inner.convert(file, opts).await
+        })
+    }
+}
+
+fn run_interrupted(env: &Env, delay: Duration) -> Summary {
+    let signal = Arc::new(tokio::sync::Notify::new());
+    let conv = Arc::new(SignallingConverter {
+        inner: Arc::new(MockConverter::new()),
+        signal: signal.clone(),
+        delay,
+    });
+    let services = Services {
+        converters: ConverterRegistry::single(conv),
+        images: Arc::new(RasterProcessor),
+    };
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let s = rt
+        .block_on(pipeline::run_until(
+            &env.opts(),
+            &env.config,
+            &services,
+            async move {
+                signal.notified().await;
+                "SIGTERM".to_owned()
+            },
+        ))
+        .unwrap();
+    assert_invariants(&env.dst);
+    s
+}
+
+/// Granskningsfix 9: vid SIGTERM schemaläggs inget nytt, pågående filer får göra klart,
+/// kontrollpunkt skrivs och slutkoden är 130. Nästa körning tar resten.
+#[test]
+fn review_09_shutdown_lets_running_files_finish_and_checkpoints() {
+    let mut env = Env::new();
+    env.config.workers = 1;
+    for n in ["a.txt", "b.txt", "c.txt"] {
+        env.write(n, n.as_bytes());
+    }
+    let s = run_interrupted(&env, Duration::from_millis(200));
+    assert_eq!(s.interrupted.as_deref(), Some("SIGTERM"));
+    assert_eq!(s.exit_code(), 130);
+    assert_eq!(s.converted, 1);
+    assert_eq!(env.index().docs().count(), 1, "checkpoint written");
+    let journal = Journal::read(&Journal::file_path(&env.config.state_dir)).unwrap();
+    assert!(journal.ops.is_empty(), "journal truncated at checkpoint");
+
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    assert_eq!((s.converted, s.unchanged), (2, 1));
+}
+
+/// Granskningsfix 9: en fil som inte blir klar inom `shutdown_grace_secs` avbryts utan
+/// att något skrivs för den.
+#[test]
+fn review_09_shutdown_aborts_after_grace_period() {
+    let mut env = Env::new();
+    env.config.workers = 1;
+    env.config.shutdown_grace_secs = 1;
+    env.write("a.txt", b"a");
+    let s = run_interrupted(&env, Duration::from_secs(3600));
+    assert_eq!(s.exit_code(), 130);
+    assert_eq!(s.converted, 0);
+    assert!(!env.dst.join("a.txt.md").exists());
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    assert_eq!(s.converted, 1);
+}
+
+/// Granskningsfix 11: mtime sparas med nanosekunder (en ändring inom samma sekund med
+/// samma storlek upptäcks), äldre poster med sekunder faller tillbaka på hashen utan
+/// omskrivning, och filer med mtime nära crawlningen kontrolleras alltid med hash.
+#[test]
+fn review_11_mtime_with_nanoseconds_and_unstable_files() {
+    let env = Env::new();
+    let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    env.write("a.txt", b"aaaa");
+    set_mtime(&env.src.join("a.txt"), base + Duration::from_millis(100));
+    let future = SystemTime::now() + Duration::from_secs(3600);
+    env.write("f.txt", b"ffff");
+    set_mtime(&env.src.join("f.txt"), future);
+    let mock = Arc::new(MockConverter::new());
+    env.run(&mock);
+    let d = env.index().doc_by_source("a.txt").unwrap().clone();
+    assert_eq!(d.source_mtime, "2023-11-14T22:13:20.100000000Z");
+
+    // Samma storlek, samma sekund: ändringen syns.
+    env.write("a.txt", b"bbbb");
+    set_mtime(&env.src.join("a.txt"), base + Duration::from_millis(300));
+    // Instabil fil: samma mtime och storlek, annat innehåll.
+    env.write("f.txt", b"gggg");
+    set_mtime(&env.src.join("f.txt"), future);
+    mock.reset();
+    env.run(&mock);
+    let mut converted = mock.converted();
+    converted.sort();
+    assert_eq!(converted, ["a.txt", "f.txt"]);
+    assert!(env.md("a.txt.md").contains("bbbb"));
+    assert!(env.md("f.txt.md").contains("gggg"));
+
+    // En äldre post med mtime i sekunder: hashen avgör, ingen omskrivning.
+    let mut old = env.index().doc_by_source("a.txt").unwrap().clone();
+    old.source_mtime = "2023-11-14T22:13:20Z".to_owned();
+    let dst_id = env.index().meta().dst_id.clone().unwrap();
+    let mut journal = Journal::open(&env.config.state_dir, &dst_id).unwrap();
+    journal.append(&JournalOp::upsert(old)).unwrap();
+    drop(journal);
+    let md_before = env.md("a.txt.md");
+    mock.reset();
+    env.run(&mock);
+    assert!(!mock.converted().contains(&"a.txt".to_owned()));
+    assert_eq!(env.md("a.txt.md"), md_before);
+    assert_eq!(
+        env.index().doc_by_source("a.txt").unwrap().source_mtime,
+        "2023-11-14T22:13:20.300000000Z"
+    );
+}
+
+/// Granskningsfix 14: filer större än `max_file_size` konverteras inte utan får status
+/// `unsupported` med orsak; höjs gränsen konverteras de.
+#[test]
+fn review_14_files_over_max_file_size_are_not_converted() {
+    let mut env = Env::new();
+    env.config.max_file_size = 10;
+    env.write("stor.txt", &[b'x'; 20]);
+    env.write("liten.txt", b"liten");
+    let mock = Arc::new(MockConverter::new());
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 0);
+    assert_eq!(mock.converted(), ["liten.txt"]);
+    let d = env.index().doc_by_source("stor.txt").unwrap().clone();
+    assert_eq!(d.status, DocStatus::Unsupported);
+    assert_eq!(d.status_reason.as_deref(), Some(pipeline::TOO_LARGE_REASON));
+    assert!(env.md("stor.txt.md").contains("max_file_size"));
+
+    env.config.max_file_size = 1024;
+    mock.reset();
+    env.run(&mock);
+    assert_eq!(mock.converted(), ["stor.txt"]);
+    assert_eq!(
+        env.index().doc_by_source("stor.txt").unwrap().status,
+        DocStatus::Ok
+    );
+}
+
+/// Granskningsfix 15: ett reserverat namn i `SRC`-roten som är undantaget stoppar inte
+/// körningen.
+#[test]
+fn review_15_excluded_reserved_name_does_not_abort() {
+    let mut env = Env::new();
+    env.write("_assets/x.png", b"png");
+    env.write("a.txt", b"a");
+    let mock = Arc::new(MockConverter::new());
+    let err = pipeline::run_blocking(&env.opts(), &env.config, &services(&mock)).unwrap_err();
+    assert!(err.to_string().contains("exclude"), "{err}");
+    env.config.exclude = vec!["_assets".into()];
+    let s = env.run(&mock);
+    assert_eq!(s.exit_code(), 0);
+    assert_eq!(mock.converted(), ["a.txt"]);
 }

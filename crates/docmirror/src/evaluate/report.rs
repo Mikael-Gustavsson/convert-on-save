@@ -627,6 +627,7 @@ mod tests {
             assets: Vec::new(),
             converted_at: String::new(),
             versions: Default::default(),
+            needs_retry: false,
         }
     }
 

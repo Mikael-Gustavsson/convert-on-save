@@ -120,7 +120,18 @@ pub fn plan(dst: &Path, index: &Index) -> Result<ReconcilePlan, IndexError> {
     for doc in index.docs() {
         let md_path = dst.join(&doc.md);
         let reason = match fsio::sha256_file(&md_path) {
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Some(ReconvertReason::MdMissing),
+            // En katalog (eller fil i vägen för en katalog) där .md ska ligga: .md saknas;
+            // skrivningen blir sedan ett fel för just den filen (granskningsfix 1).
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::IsADirectory
+                        | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                Some(ReconvertReason::MdMissing)
+            }
             Err(err) => return Err(IndexError::io(md_path, err)),
             Ok(hash) if hash != doc.md_sha256 => Some(ReconvertReason::MdMismatch),
             Ok(_) => doc

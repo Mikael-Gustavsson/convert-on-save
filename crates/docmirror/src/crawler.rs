@@ -12,6 +12,18 @@
 //! - kataloger som innehåller markörfilen (`.docmirror-ignore`) med allt under sig,
 //! - namn som inte är giltig UTF-8 (loggas).
 //!
+//! **Jämförelser (granskningsfix 7, 2026-12-11):** `exclude`, temp-mönster och markörfilens
+//! namn jämförs mot sökvägens NFC-form (macOS/SMB levererar ofta NFD) och, med
+//! `exclude_case_insensitive = true` (standard), skiftlägesokänsligt ([`paths::fold_key`]
+//! på både mönster och sökväg). Ett undantag ska aldrig missas för att källan stavar
+//! namnet annorlunda än konfigurationen.
+//!
+//! **Oläsbara poster (granskningsfix 8, 2026-12-11):** kataloger som inte går att läsa
+//! och poster som inte går att undersöka (stat, filtyp, trasig symlänk som följs)
+//! sparas i [`CrawlResult::unreadable`]. Pipelinen skyddar då deras utdata i `DST` från
+//! `--prune` och från hanteringen av försvunna källor i den körningen, och listar dem som
+//! varningar i sammanfattningen.
+//!
 //! Undantagna (`exclude`, markörfil) och överhoppade (dolda, temp, symlänkar) räknas
 //! separat i [`CrawlStats`]. [`Filters::is_excluded`] avgör i efterhand om en tidigare
 //! publicerad källsökväg nu är undantagen, så att pipelinen kan ta bort dess utdata.
@@ -27,6 +39,7 @@ use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use thiserror::Error;
 
 use crate::config::Config;
+use crate::paths;
 
 /// Fel vid crawlning.
 #[derive(Debug, Error)]
@@ -90,6 +103,24 @@ pub struct CrawlResult {
     pub stats: CrawlStats,
     /// Filtren, med de kataloger som hade markörfilen.
     pub filters: Filters,
+    /// Sökvägar (relativt `SRC`, `""` = roten) till kataloger som inte kunde läsas helt
+    /// och poster som inte kunde undersökas, sorterade. Allt på eller under dem är skyddat
+    /// ([`CrawlResult::is_protected`]).
+    pub unreadable: Vec<String>,
+}
+
+impl CrawlResult {
+    /// Sant om källsökvägen är, eller ligger under, en post som inte kunde läsas. Dess
+    /// utdata får då inte tas bort som försvunnen i den här körningen.
+    pub fn is_protected(&self, source_path: &str) -> bool {
+        self.unreadable.iter().any(|u| {
+            u.is_empty()
+                || source_path == u
+                || source_path
+                    .strip_prefix(u.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
 }
 
 /// Filtren (`exclude`, temp-mönster, markörkataloger).
@@ -97,13 +128,19 @@ pub struct CrawlResult {
 pub struct Filters {
     exclude: GlobSet,
     temp: GlobSet,
+    case_insensitive: bool,
     include_hidden: bool,
     follow_symlinks: bool,
     ignore_marker: String,
+    /// Vikta nycklar ([`Filters::key`]) för kataloger med markörfilen.
     ignored_dirs: Vec<String>,
 }
 
-fn build_set(patterns: &[String], key: &'static str) -> Result<GlobSet, CrawlError> {
+fn build_set(
+    patterns: &[String],
+    key: &'static str,
+    case_insensitive: bool,
+) -> Result<GlobSet, CrawlError> {
     let mut b = GlobSetBuilder::new();
     for p in patterns {
         let err = |source| CrawlError::Pattern {
@@ -111,16 +148,18 @@ fn build_set(patterns: &[String], key: &'static str) -> Result<GlobSet, CrawlErr
             key,
             source,
         };
+        // Mönstret viks som sökvägarna (NFC, ev. gemener).
+        let folded = paths::fold_key(p, case_insensitive);
         // `*` matchar inte `/`; `**` matchar över kataloger.
-        let glob: Glob = GlobBuilder::new(p)
+        let glob: Glob = GlobBuilder::new(&folded)
             .literal_separator(true)
             .build()
             .map_err(err)?;
         b.add(glob);
         // Ett mönster utan `/` matchar också på godtyckligt djup (som .gitignore).
-        if key == "exclude" && !p.contains('/') {
+        if key == "exclude" && !folded.contains('/') {
             b.add(
-                GlobBuilder::new(&format!("**/{p}"))
+                GlobBuilder::new(&format!("**/{folded}"))
                     .literal_separator(true)
                     .build()
                     .map_err(err)?,
@@ -137,14 +176,21 @@ fn build_set(patterns: &[String], key: &'static str) -> Result<GlobSet, CrawlErr
 impl Filters {
     /// Filtren ur konfigurationen.
     pub fn from_config(config: &Config) -> Result<Self, CrawlError> {
+        let ci = config.exclude_case_insensitive;
         Ok(Self {
-            exclude: build_set(&config.exclude, "exclude")?,
-            temp: build_set(&config.temp_file_patterns, "temp_file_patterns")?,
+            exclude: build_set(&config.exclude, "exclude", ci)?,
+            temp: build_set(&config.temp_file_patterns, "temp_file_patterns", ci)?,
+            case_insensitive: ci,
             include_hidden: config.include_hidden,
             follow_symlinks: config.follow_symlinks,
             ignore_marker: config.ignore_marker.clone(),
             ignored_dirs: Vec::new(),
         })
+    }
+
+    /// Jämförelsenyckeln för en sökväg: NFC och, med `exclude_case_insensitive`, gemener.
+    fn key(&self, path: &str) -> String {
+        paths::fold_key(path, self.case_insensitive)
     }
 
     /// Sant om sökvägen (relativt `SRC`) matchar `exclude`, eller ligger i (eller under)
@@ -154,67 +200,98 @@ impl Filters {
         if self.ignored_dirs.iter().any(String::is_empty) {
             return true;
         }
+        let path = self.key(source_path);
         let mut prefix_end = 0;
         loop {
-            let end = source_path[prefix_end..]
+            let end = path[prefix_end..]
                 .find('/')
                 .map(|p| prefix_end + p)
-                .unwrap_or(source_path.len());
-            let prefix = &source_path[..end];
+                .unwrap_or(path.len());
+            let prefix = &path[..end];
             if self.exclude.is_match(prefix) || self.ignored_dirs.iter().any(|d| d == prefix) {
                 return true;
             }
-            if end == source_path.len() {
+            if end == path.len() {
                 return false;
             }
             prefix_end = end + 1;
         }
     }
 
-    /// Kataloger (relativt `SRC`) som hade markörfilen vid crawlningen.
+    /// Sant om `name` är markörfilens namn (NFC, ev. skiftlägesokänsligt).
+    pub fn is_marker(&self, name: &str) -> bool {
+        self.key(name) == self.key(&self.ignore_marker)
+    }
+
+    /// Sant om katalogen `dir` innehåller markörfilen (används för `SRC`-roten innan
+    /// crawlningen). Fel vid läsning ger `false`.
+    pub fn dir_has_marker(&self, dir: &Path) -> bool {
+        fs::read_dir(dir).is_ok_and(|rd| {
+            rd.flatten()
+                .any(|e| e.file_name().to_str().is_some_and(|n| self.is_marker(n)))
+        })
+    }
+
+    /// Kataloger (vikta nycklar relativt `SRC`) som hade markörfilen vid crawlningen.
     pub fn ignored_dirs(&self) -> &[String] {
         &self.ignored_dirs
     }
 
     fn is_temp(&self, name: &str) -> bool {
-        self.temp.is_match(name)
+        self.temp.is_match(self.key(name))
+    }
+
+    fn is_excluded_path(&self, rel: &str) -> bool {
+        self.exclude.is_match(self.key(rel))
     }
 }
 
 /// Crawlar `root`. Saknad eller oläsbar rot är ett fel; oläsbara poster längre ner
-/// loggas och räknas.
+/// loggas, räknas och skyddas ([`CrawlResult::unreadable`]).
 pub fn crawl(root: &Path, config: &Config) -> Result<CrawlResult, CrawlError> {
     let mut filters = Filters::from_config(config)?;
-    let mut entries = Vec::new();
-    let mut stats = CrawlStats::default();
-    let mut visited = HashSet::new();
+    let mut walk = Walk {
+        entries: Vec::new(),
+        stats: CrawlStats::default(),
+        visited: HashSet::new(),
+        unreadable: Vec::new(),
+    };
     if let Ok(canon) = fs::canonicalize(root) {
-        visited.insert(canon);
+        walk.visited.insert(canon);
     }
-    walk_dir(
-        root,
-        "",
-        &mut filters,
-        &mut entries,
-        &mut stats,
-        &mut visited,
-        true,
-    )?;
-    entries.sort_by(|a, b| a.source_path.cmp(&b.source_path));
+    walk_dir(root, "", &mut filters, &mut walk, true)?;
+    walk.entries
+        .sort_by(|a, b| a.source_path.cmp(&b.source_path));
+    walk.unreadable.sort();
+    walk.unreadable.dedup();
     Ok(CrawlResult {
-        entries,
-        stats,
+        entries: walk.entries,
+        stats: walk.stats,
         filters,
+        unreadable: walk.unreadable,
     })
+}
+
+/// Tillstånd under crawlningen.
+struct Walk {
+    entries: Vec<CrawlEntry>,
+    stats: CrawlStats,
+    visited: HashSet<PathBuf>,
+    unreadable: Vec<String>,
+}
+
+impl Walk {
+    fn unreadable(&mut self, rel: &str) {
+        self.stats.unreadable += 1;
+        self.unreadable.push(rel.to_owned());
+    }
 }
 
 fn walk_dir(
     dir: &Path,
     rel: &str,
     filters: &mut Filters,
-    out: &mut Vec<CrawlEntry>,
-    stats: &mut CrawlStats,
-    visited: &mut HashSet<PathBuf>,
+    w: &mut Walk,
     is_root: bool,
 ) -> Result<(), CrawlError> {
     let io_err = |source| CrawlError::Io {
@@ -224,8 +301,8 @@ fn walk_dir(
     let read = match fs::read_dir(dir) {
         Ok(r) => r,
         Err(err) if !is_root => {
-            tracing::warn!(path = %dir.display(), error = %err, "cannot read directory; skipping");
-            stats.unreadable += 1;
+            tracing::warn!(path = %dir.display(), error = %err, "cannot read directory; skipping (its output in DST is kept)");
+            w.unreadable(rel);
             return Ok(());
         }
         Err(err) => return Err(io_err(err)),
@@ -235,19 +312,21 @@ fn walk_dir(
         match entry {
             Ok(e) => children.push(e),
             Err(err) => {
-                tracing::warn!(path = %dir.display(), error = %err, "cannot read directory entry");
-                stats.unreadable += 1;
+                // Katalogen kunde inte läsas helt: allt under den skyddas.
+                tracing::warn!(path = %dir.display(), error = %err, "cannot read directory entry; directory output in DST is kept");
+                w.unreadable(rel);
             }
         }
     }
     // Markörfilen gäller hela katalogen, oavsett include_hidden.
     let has_marker = children
         .iter()
-        .any(|e| e.file_name().to_str() == Some(filters.ignore_marker.as_str()));
+        .any(|e| e.file_name().to_str().is_some_and(|n| filters.is_marker(n)));
     if has_marker {
         tracing::info!(dir = rel, "directory has ignore marker; skipping");
-        stats.ignored_dirs += 1;
-        filters.ignored_dirs.push(rel.to_owned());
+        w.stats.ignored_dirs += 1;
+        let key = filters.key(rel);
+        filters.ignored_dirs.push(key);
         return Ok(());
     }
     children.sort_by_key(|e| e.file_name());
@@ -256,7 +335,7 @@ fn walk_dir(
         let os_name = entry.file_name();
         let Some(name) = os_name.to_str() else {
             tracing::warn!(dir = rel, name = ?os_name, "file name is not valid UTF-8; skipping");
-            stats.unreadable += 1;
+            w.stats.unreadable += 1;
             continue;
         };
         let child_rel = if rel.is_empty() {
@@ -266,31 +345,35 @@ fn walk_dir(
         };
         let path = entry.path();
         let Ok(ft) = entry.file_type() else {
-            stats.unreadable += 1;
+            tracing::warn!(
+                path = child_rel,
+                "cannot determine file type; skipping (its output in DST is kept)"
+            );
+            w.unreadable(&child_rel);
             continue;
         };
 
         // Temporära kontorsfiler räknas som temp även när de är dolda (`.~lock.*#`).
         if !ft.is_dir() && filters.is_temp(name) {
-            stats.temp += 1;
+            w.stats.temp += 1;
             continue;
         }
         if name.starts_with('.') && !filters.include_hidden {
-            stats.hidden += 1;
+            w.stats.hidden += 1;
             continue;
         }
 
         let meta = if ft.is_symlink() {
             if !filters.follow_symlinks {
                 tracing::debug!(path = child_rel, "symlink not followed");
-                stats.symlinks += 1;
+                w.stats.symlinks += 1;
                 continue;
             }
             match fs::metadata(&path) {
                 Ok(m) => m,
                 Err(err) => {
-                    tracing::warn!(path = child_rel, error = %err, "broken symlink; skipping");
-                    stats.unreadable += 1;
+                    tracing::warn!(path = child_rel, error = %err, "broken symlink; skipping (its output in DST is kept)");
+                    w.unreadable(&child_rel);
                     continue;
                 }
             }
@@ -298,32 +381,32 @@ fn walk_dir(
             match entry.metadata() {
                 Ok(m) => m,
                 Err(err) => {
-                    tracing::warn!(path = child_rel, error = %err, "cannot stat; skipping");
-                    stats.unreadable += 1;
+                    tracing::warn!(path = child_rel, error = %err, "cannot stat; skipping (its output in DST is kept)");
+                    w.unreadable(&child_rel);
                     continue;
                 }
             }
         };
 
-        if filters.exclude.is_match(&child_rel) {
+        if filters.is_excluded_path(&child_rel) {
             tracing::debug!(path = child_rel, "excluded by pattern");
-            stats.excluded += 1;
+            w.stats.excluded += 1;
             continue;
         }
 
         if meta.is_dir() {
             if ft.is_symlink() {
                 // Skydd mot cykler när symlänkar följs.
-                let fresh = fs::canonicalize(&path).is_ok_and(|c| visited.insert(c));
+                let fresh = fs::canonicalize(&path).is_ok_and(|c| w.visited.insert(c));
                 if !fresh {
                     tracing::warn!(path = child_rel, "symlink cycle; skipping");
-                    stats.symlinks += 1;
+                    w.stats.symlinks += 1;
                     continue;
                 }
             }
-            walk_dir(&path, &child_rel, filters, out, stats, visited, false)?;
+            walk_dir(&path, &child_rel, filters, w, false)?;
         } else if meta.is_file() {
-            out.push(CrawlEntry {
+            w.entries.push(CrawlEntry {
                 source_path: child_rel,
                 abs_path: path,
                 size: meta.len(),
@@ -331,7 +414,7 @@ fn walk_dir(
             });
         } else {
             // Uttag, FIFO, enheter: inte filer att spegla.
-            stats.unreadable += 1;
+            w.stats.unreadable += 1;
         }
     }
     Ok(())
@@ -435,5 +518,78 @@ mod tests {
         assert!(!p.iter().any(|s| s.contains("~$")));
         assert!(!p.iter().any(|s| s.starts_with("känsligt/")));
         assert_eq!(r.stats.ignored_dirs, 1);
+    }
+
+    /// Granskningsfix 7: `exclude`, temp-mönster och markörfilen jämförs mot NFC-formen
+    /// och (standard) skiftlägesokänsligt.
+    #[test]
+    fn review_07_exclude_matches_nfc_and_case_insensitively() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // NFD på disk (som från macOS/SMB), NFC i konfigurationen.
+        let nfd = "Lo\u{308}ner";
+        touch(root, &format!("{nfd}/a.txt"));
+        touch(root, "Hemligt/b.PDF");
+        touch(root, "rapport.TMP");
+        touch(root, "Skyddat/.DOCMIRROR-IGNORE");
+        touch(root, "Skyddat/c.txt");
+        touch(root, "ok.txt");
+        let config = Config {
+            exclude: vec!["L\u{f6}ner".into(), "hemligt/*.pdf".into()],
+            ..Config::default()
+        };
+        let r = crawl(root, &config).unwrap();
+        assert_eq!(paths(&r), ["ok.txt"]);
+        assert_eq!(r.stats.temp, 1);
+        assert_eq!(r.stats.ignored_dirs, 1);
+        assert!(r.filters.is_excluded(&format!("{nfd}/a.txt")));
+        assert!(r.filters.is_excluded("HEMLIGT/b.pdf"));
+        assert!(r.filters.is_excluded("skyddat/c.txt"));
+        assert!(!r.filters.is_excluded("ok.txt"));
+
+        // Skiftlägeskänsligt när det är avstängt (NFC gäller fortfarande).
+        let strict = Config {
+            exclude_case_insensitive: false,
+            ..config
+        };
+        let r = crawl(root, &strict).unwrap();
+        assert_eq!(
+            paths(&r),
+            ["Hemligt/b.PDF", "Skyddat/c.txt", "ok.txt", "rapport.TMP"]
+        );
+        assert!(r.filters.is_excluded(&format!("{nfd}/a.txt")));
+    }
+
+    /// Granskningsfix 8: poster som inte kan läsas sparas, så att deras utdata skyddas.
+    #[cfg(unix)]
+    #[test]
+    fn review_08_unreadable_entries_are_recorded_and_protected() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "ok/a.txt");
+        touch(root, "las/b.txt");
+        // En trasig symlänk som följs går inte att undersöka (även som root).
+        std::os::unix::fs::symlink(root.join("saknas"), root.join("ok/trasig.txt")).unwrap();
+        let config = Config {
+            follow_symlinks: true,
+            ..Config::default()
+        };
+        let r = crawl(root, &config).unwrap();
+        assert_eq!(r.unreadable, ["ok/trasig.txt"]);
+        assert!(r.is_protected("ok/trasig.txt"));
+        assert!(!r.is_protected("ok/trasig.txt2"));
+        assert!(!r.is_protected("ok/a.txt"));
+
+        // En katalog utan läsrätt (gäller inte root, som läser ändå).
+        use std::os::unix::fs::PermissionsExt;
+        let locked = root.join("las");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable_for_us = fs::read_dir(&locked).is_err();
+        let r = crawl(root, &config).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if unreadable_for_us {
+            assert!(r.unreadable.contains(&"las".to_owned()));
+            assert!(r.is_protected("las/b.txt"));
+        }
     }
 }

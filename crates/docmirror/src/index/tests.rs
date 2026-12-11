@@ -33,6 +33,7 @@ fn doc(key: &str, src: &str, assets: &[&str]) -> DocRecord {
         assets: assets.iter().map(|a| id(a)).collect(),
         converted_at: "2026-12-10T10:00:00Z".into(),
         versions: [("docmirror".to_owned(), "0.1.0".to_owned())].into(),
+        needs_retry: false,
     }
 }
 
@@ -323,7 +324,7 @@ fn strict_upsert_rejects_conflicts_without_changes() {
 #[test]
 fn fr14_journal_round_trip_and_truncate() {
     let state = tempfile::tempdir().unwrap();
-    let mut j = Journal::open(state.path()).unwrap();
+    let mut j = Journal::open(state.path(), "t").unwrap();
     let ops = vec![
         JournalOp::upsert(vector_asset("k8", "sha-a", "p1")),
         JournalOp::upsert(doc("w2", "a.pdf", &["k8"])),
@@ -350,7 +351,7 @@ fn fr14_journal_round_trip_and_truncate() {
 #[test]
 fn fr14_torn_last_line_is_ignored_and_repaired() {
     let state = tempfile::tempdir().unwrap();
-    let mut j = Journal::open(state.path()).unwrap();
+    let mut j = Journal::open(state.path(), "t").unwrap();
     j.append(&JournalOp::upsert(doc("w2", "a.pdf", &[])))
         .unwrap();
     let path = j.path().to_path_buf();
@@ -373,7 +374,7 @@ fn fr14_torn_last_line_is_ignored_and_repaired() {
     assert!(Journal::read(&path).unwrap().torn_tail);
 
     // Öppna: svansen tas bort och nya rader blir hela.
-    let mut j = Journal::open(state.path()).unwrap();
+    let mut j = Journal::open(state.path(), "t").unwrap();
     j.append(&JournalOp::upsert(doc("9m", "b.pdf", &[])))
         .unwrap();
     let read = Journal::read(&path).unwrap();
@@ -395,13 +396,116 @@ fn fr14_complete_last_line_without_newline_is_kept() {
     let state = tempfile::tempdir().unwrap();
     let path = Journal::file_path(state.path());
     let line = serde_json::to_string(&JournalOp::upsert(doc("w2", "a.pdf", &[]))).unwrap();
-    fs::write(&path, &line).unwrap();
+    fs::write(
+        &path,
+        format!("{{\"op\":\"header\",\"dst_id\":\"t\"}}\n{line}"),
+    )
+    .unwrap();
     let read = Journal::read(&path).unwrap();
     assert_eq!(read.ops.len(), 1);
+    assert_eq!(read.dst_id.as_deref(), Some("t"));
     assert!(read.missing_newline);
-    let mut j = Journal::open(state.path()).unwrap();
+    let mut j = Journal::open(state.path(), "t").unwrap();
     j.append(&JournalOp::remove(id("w2"))).unwrap();
     assert_eq!(Journal::read(&path).unwrap().ops.len(), 2);
+}
+
+/// Granskningsfix 4: `DST` får ett `dst_id` som behålls, och journalen bär det i sitt
+/// huvud.
+#[test]
+fn review_04_dst_id_is_created_once_and_written_to_journal_header() {
+    let dst = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let (mut store, _) = IndexStore::open(dst.path(), state.path()).unwrap();
+    let first = store
+        .index()
+        .meta()
+        .dst_id
+        .clone()
+        .expect("dst_id assigned");
+    assert!(Id::parse(&first).is_ok());
+    // Skrivet till _index.jsonl direkt, innan journalen fick sitt huvud.
+    assert_eq!(
+        Index::load(dst.path()).unwrap().meta().dst_id.as_deref(),
+        Some(first.as_str())
+    );
+    store
+        .apply(JournalOp::upsert(doc("w2", "a.pdf", &[])))
+        .unwrap();
+    let read = Journal::read(&Journal::file_path(state.path())).unwrap();
+    assert_eq!(read.dst_id.as_deref(), Some(first.as_str()));
+    store.checkpoint("2026-12-11T10:00:00Z").unwrap();
+    drop(store);
+    let (store, _) = IndexStore::open(dst.path(), state.path()).unwrap();
+    assert_eq!(store.index().meta().dst_id.as_deref(), Some(first.as_str()));
+    assert!(
+        Index::load(dst.path())
+            .unwrap()
+            .to_jsonl()
+            .contains(&format!("\"dst_id\":\"{first}\""))
+    );
+}
+
+/// Granskningsfix 4: en journal från ett annat `DST` (delad state-volym) spelas aldrig
+/// upp; körningen avbryts, eller journalen kastas med `discard_foreign_journal`.
+#[test]
+fn review_04_foreign_journal_is_refused_or_discarded() {
+    let dst_a = tempfile::tempdir().unwrap();
+    let dst_b = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    {
+        let (mut a, _) = IndexStore::open(dst_a.path(), state.path()).unwrap();
+        a.apply(JournalOp::upsert(doc("w2", "a.pdf", &[]))).unwrap();
+        // Ingen kontrollpunkt: journalen innehåller A:s ändring.
+    }
+    // B har ännu inget dst_id: journalen hör ändå inte hit.
+    let err = IndexStore::open(dst_b.path(), state.path()).unwrap_err();
+    assert!(matches!(err, IndexError::ForeignJournal { .. }), "{err}");
+    assert!(err.to_string().contains("--discard-journal"), "{err}");
+    assert!(
+        !Index::file_path(dst_b.path()).exists(),
+        "nothing written to B"
+    );
+
+    let (b, report) = IndexStore::open_with(
+        dst_b.path(),
+        state.path(),
+        OpenOptions {
+            discard_foreign_journal: true,
+        },
+    )
+    .unwrap();
+    assert_eq!((report.replayed, report.discarded), (0, 1));
+    assert_eq!(b.index().doc_count(), 0);
+    let b_id = b.index().meta().dst_id.clone().unwrap();
+    drop(b);
+    let read = Journal::read(&Journal::file_path(state.path())).unwrap();
+    assert_eq!(read.dst_id.as_deref(), Some(b_id.as_str()));
+    assert!(read.ops.is_empty());
+
+    // A har nu ett annat id än journalen (B:s huvud) men journalen är tom: inget fel.
+    IndexStore::open(dst_a.path(), state.path()).unwrap();
+}
+
+/// Granskningsfix 4: journal utan huvud (äldre version) godtas bara mot ett `DST` utan
+/// `dst_id` (samma äldre version); mot ett `DST` med `dst_id` är den främmande.
+#[test]
+fn review_04_legacy_journal_without_header() {
+    let dst = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let path = Journal::file_path(state.path());
+    let line = serde_json::to_string(&JournalOp::upsert(doc("w2", "a.pdf", &[]))).unwrap();
+    fs::write(&path, format!("{line}\n")).unwrap();
+    let (store, report) = IndexStore::open(dst.path(), state.path()).unwrap();
+    assert_eq!(report.replayed, 1);
+    assert!(store.index().meta().dst_id.is_some());
+    // Uppspelningen sparades innan journalen tömdes.
+    assert_eq!(Index::load(dst.path()).unwrap().doc_count(), 1);
+    drop(store);
+
+    fs::write(&path, format!("{line}\n")).unwrap();
+    let err = IndexStore::open(dst.path(), state.path()).unwrap_err();
+    assert!(matches!(err, IndexError::ForeignJournal { .. }), "{err}");
 }
 
 /// Simulerat avbrott: ändringar finns i journalen men inte i snapshot.

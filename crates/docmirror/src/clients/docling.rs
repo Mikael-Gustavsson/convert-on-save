@@ -47,7 +47,7 @@ use thiserror::Error;
 
 use self::mapper::MapOptions;
 use self::schema::{ConvertDocumentResponse, DoclingDocument, ErrorBody};
-use crate::clients::http::{HttpError, HttpService, error_chain};
+use crate::clients::http::{BodyError, HttpError, HttpService, read_body_limited};
 use crate::clients::openai::{self, ModelCheckError};
 use crate::config::{Config, DoclingBackend, VlmModel};
 use crate::converters::{BoxFuture, ConvertError, ConvertOptions, Converter, SourceFile};
@@ -64,6 +64,10 @@ pub enum DoclingError {
     /// Konverteringen misslyckades.
     #[error("{0}")]
     Failed(String),
+    /// Tjänsten svarade 502/503/504 även efter omförsöken (transportfel,
+    /// granskningsfix 5).
+    #[error("{0}")]
+    Unavailable(String),
     /// Tjänsten kunde inte nås eller svarade inte i tid.
     #[error(transparent)]
     Http(#[from] HttpError),
@@ -73,7 +77,7 @@ pub enum DoclingError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConvertRequest {
     /// Filens byte.
-    pub bytes: Vec<u8>,
+    pub bytes: bytes::Bytes,
     /// Ändelse utan punkt (bestämmer formatet i Docling), t.ex. `pdf`.
     pub extension: String,
     /// VLM-vägen (`pipeline=vlm`).
@@ -92,9 +96,9 @@ pub struct ConvertRequest {
 
 impl ConvertRequest {
     /// Begäran för en fil med inställningar ur [`ConvertOptions`].
-    pub fn new(bytes: Vec<u8>, extension: &str, opts: &ConvertOptions) -> Self {
+    pub fn new(bytes: impl Into<bytes::Bytes>, extension: &str, opts: &ConvertOptions) -> Self {
         Self {
-            bytes,
+            bytes: bytes.into(),
             extension: extension.to_owned(),
             vlm: opts.route == Route::Vlm,
             vlm_model: (opts.route == Route::Vlm).then(|| opts.model.repo_id().to_owned()),
@@ -137,6 +141,7 @@ pub struct DoclingClient {
     backend: DoclingBackend,
     base_url: String,
     document_timeout_secs: u64,
+    max_response_bytes: u64,
 }
 
 fn yes_no(b: bool) -> &'static str {
@@ -157,7 +162,8 @@ impl DoclingClient {
             config.docling.backend,
             &config.docling.url,
             config.docling.document_timeout_secs,
-        ))
+        )
+        .with_max_response_bytes(config.docling.max_response_bytes))
     }
 
     /// Klient med given HTTP-tjänst.
@@ -172,7 +178,14 @@ impl DoclingClient {
             backend,
             base_url: base_url.trim_end_matches('/').to_owned(),
             document_timeout_secs,
+            max_response_bytes: crate::config::DoclingConfig::default().max_response_bytes,
         }
+    }
+
+    /// Största tillåtna svar i byte (`docling.max_response_bytes`).
+    pub fn with_max_response_bytes(mut self, limit: u64) -> Self {
+        self.max_response_bytes = limit;
+        self
     }
 
     /// Backend.
@@ -220,11 +233,30 @@ impl DoclingClient {
         }
     }
 
+    /// Fildelen. `Bytes` delas mellan omförsöken (en klon är en referensräkning, ingen
+    /// kopia av filen, granskningsfix 14).
     fn file_part(req: &ConvertRequest) -> Part {
-        let part = Part::bytes(req.bytes.clone()).file_name(req.file_name());
-        match part.mime_str("application/octet-stream") {
+        let part = || {
+            Part::stream_with_length(
+                reqwest::Body::from(req.bytes.clone()),
+                req.bytes.len() as u64,
+            )
+            .file_name(req.file_name())
+        };
+        match part().mime_str("application/octet-stream") {
             Ok(p) => p,
-            Err(_) => Part::bytes(req.bytes.clone()).file_name(req.file_name()),
+            Err(_) => part(),
+        }
+    }
+
+    /// Läser svaret med gränsen `docling.max_response_bytes`.
+    async fn read_body(&self, resp: reqwest::Response) -> Result<bytes::Bytes, DoclingError> {
+        match read_body_limited("docling", resp, self.max_response_bytes).await {
+            Ok(b) => Ok(b),
+            Err(BodyError::Http(e)) => Err(DoclingError::Http(e)),
+            Err(BodyError::TooLarge { limit }) => Err(DoclingError::Failed(format!(
+                "Doclings svar är större än docling.max_response_bytes ({limit} byte)"
+            ))),
         }
     }
 
@@ -268,10 +300,7 @@ impl DoclingClient {
                 header("x-docling-errors")
                     .unwrap_or_else(|| "Docling gav bara ett delresultat".to_owned())
             });
-        let body = resp.bytes().await.map_err(|e| HttpError::Request {
-            service: "docling".to_owned(),
-            message: error_chain(&e),
-        })?;
+        let body = self.read_body(resp).await?;
         if !status.is_success() {
             return Err(error_for_status(status, &body, DoclingBackend::Rs));
         }
@@ -317,10 +346,7 @@ impl DoclingClient {
             })
             .await?;
         let status = resp.status();
-        let body = resp.bytes().await.map_err(|e| HttpError::Request {
-            service: "docling".to_owned(),
-            message: error_chain(&e),
-        })?;
+        let body = self.read_body(resp).await?;
         if !status.is_success() {
             return Err(error_for_status(status, &body, DoclingBackend::Py));
         }
@@ -392,6 +418,9 @@ pub fn error_for_status(status: StatusCode, body: &[u8], backend: DoclingBackend
     };
     if unsupported {
         DoclingError::Unsupported(message)
+    } else if matches!(code, 502..=504) {
+        // Tjänsten är nere eller överbelastad även efter HTTP-lagrets omförsök.
+        DoclingError::Unavailable(format!("Docling svarade HTTP {code}: {message}"))
     } else {
         DoclingError::Failed(format!("Docling svarade HTTP {code}: {message}"))
     }
@@ -504,6 +533,9 @@ impl DoclingConverter {
             Err(DoclingError::Unsupported(msg)) => {
                 return Ok(self.unsupported(file, &msg));
             }
+            Err(e @ (DoclingError::Http(_) | DoclingError::Unavailable(_))) => {
+                return Err(ConvertError::Unavailable(failure_reason(&e)));
+            }
             Err(e) => return Err(ConvertError::Failed(failure_reason(&e))),
         };
         let mapped = mapper::map_document(&resp.document, &file.filetype, &self.map);
@@ -541,7 +573,7 @@ impl DoclingConverter {
     /// försöks igen nästa körning).
     async fn image_text(
         &self,
-        bytes: Vec<u8>,
+        bytes: bytes::Bytes,
         extension: &str,
         opts: &ConvertOptions,
     ) -> Result<PageText, ConvertError> {
@@ -552,7 +584,9 @@ impl DoclingConverter {
                 class: mapper::first_classification(&resp.document),
                 problem: resp.partial,
             }),
-            Err(e @ DoclingError::Http(_)) => Err(ConvertError::Failed(failure_reason(&e))),
+            Err(e @ (DoclingError::Http(_) | DoclingError::Unavailable(_))) => {
+                Err(ConvertError::Unavailable(failure_reason(&e)))
+            }
             Err(e) => Ok(PageText {
                 text: None,
                 class: None,
@@ -570,9 +604,19 @@ impl DoclingConverter {
         let mut doc = ConvertedDocument::empty(&file.filetype, opts.route, DocStatus::Ok, None);
         doc.backend = self.client.backend_name().to_owned();
         let mut problems = Vec::new();
+        // Delas med begäran utan kopia; tillbaka till Vec utan kopia när begäran är klar.
+        let bytes = bytes::Bytes::from(bytes);
 
         let pages = if file.filetype == "tiff" {
-            match crate::images::multipage::split_tiff(&bytes) {
+            // Avkodning och PNG-kodning är CPU-tungt: egen tråd (granskningsfix 14).
+            let tiff = bytes.clone();
+            let split =
+                tokio::task::spawn_blocking(move || crate::images::multipage::split_tiff(&tiff))
+                    .await
+                    .map_err(|e| {
+                        ConvertError::Failed(format!("internt fel vid TIFF-uppdelning: {e}"))
+                    })?;
+            match split {
                 Ok(p) if p.len() > 1 => Some(p),
                 Ok(_) => None,
                 Err(e) => {
@@ -592,6 +636,7 @@ impl DoclingConverter {
                 };
                 for (n, png) in pages.into_iter().enumerate() {
                     let page = u32::try_from(n + 1).unwrap_or(u32::MAX);
+                    let png = bytes::Bytes::from(png);
                     let PageText {
                         text,
                         class,
@@ -601,7 +646,7 @@ impl DoclingConverter {
                     doc.blocks.push(Block::Loc(Location::Page(page)));
                     doc.blocks.push(Block::Image(ImageBlock {
                         data: ImageData {
-                            bytes: png,
+                            bytes: Vec::from(png),
                             mime: "image/png".to_owned(),
                         },
                         caption: None,
@@ -621,7 +666,7 @@ impl DoclingConverter {
                 problems.extend(problem);
                 doc.blocks.push(Block::Image(ImageBlock {
                     data: ImageData {
-                        bytes,
+                        bytes: Vec::from(bytes),
                         mime: format!("image/{}", file.filetype),
                     },
                     caption: None,
@@ -652,6 +697,7 @@ struct PageText {
 fn failure_reason(e: &DoclingError) -> String {
     match e {
         DoclingError::Http(h) => format!("Docling kunde inte nås: {h}"),
+        DoclingError::Unavailable(m) => format!("Docling är inte tillgänglig: {m}"),
         other => other.to_string(),
     }
 }

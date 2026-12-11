@@ -262,6 +262,53 @@ impl HttpService {
     }
 }
 
+/// Läser svarskroppen med en övre gräns (granskningsfix 14): `Content-Length` över
+/// gränsen avvisas direkt, annars läses kroppen i bitar och avbryts när gränsen
+/// passeras, så att ett trasigt eller fientligt svar aldrig tas in helt i minnet.
+pub async fn read_body_limited(
+    service: &str,
+    mut resp: Response,
+    limit: u64,
+) -> Result<bytes::Bytes, BodyError> {
+    if let Some(len) = resp.content_length()
+        && len > limit
+    {
+        return Err(BodyError::TooLarge { limit });
+    }
+    let mut buf = bytes::BytesMut::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if buf.len() as u64 + chunk.len() as u64 > limit {
+                    return Err(BodyError::TooLarge { limit });
+                }
+                buf.extend_from_slice(&chunk);
+            }
+            Ok(None) => return Ok(buf.freeze()),
+            Err(e) => {
+                return Err(BodyError::Http(HttpError::Request {
+                    service: service.to_owned(),
+                    message: error_chain(&e),
+                }));
+            }
+        }
+    }
+}
+
+/// Fel vid läsning av en svarskropp.
+#[derive(Debug, Error)]
+pub enum BodyError {
+    /// Överföringen avbröts.
+    #[error(transparent)]
+    Http(#[from] HttpError),
+    /// Svaret är större än gränsen.
+    #[error("response is larger than the limit of {limit} bytes")]
+    TooLarge {
+        /// Gränsen i byte.
+        limit: u64,
+    },
+}
+
 /// `Retry-After` i sekunder (HTTP-datum stöds inte).
 fn retry_after(resp: &Response) -> Option<Duration> {
     resp.headers()
