@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 850" width="980" height="850" role="img" aria-labelledby="title desc">
+  <title id="title">granite-vlm – Granite Docling V2 i vLLM</title>
+  <desc id="desc">granite-vlm kör Granite Docling V2 (500m eller 2b, låsta revisioner) i vLLM v0.35.0 bakom ett OpenAI-kompatibelt API. Docling skickar en sidbild med prompten doclang och får DocLang tillbaka, som blir DoclingDocument och sedan Markdown i docmirror.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
+    </marker>
+  </defs>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1a202c;font-size:13px}
+    .t{font-size:22px;font-weight:700}
+    .st{font-size:14px;fill:#4a5568}
+    .h{font-size:15px;font-weight:700}
+    .hb{font-size:13px;font-weight:700}
+    .s{font-size:12px;fill:#4a5568}
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+    .mc{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+    .lbl{font-size:12px;font-weight:600;fill:#2d3748}
+    .gt{font-size:12px;font-weight:700;fill:#c53030}
+    .own{fill:#ebf4ff;stroke:#2b6cb0;stroke-width:1.5}
+    .mod{fill:#ffffff;stroke:#5a9a72;stroke-width:1.2}
+    .ext{fill:#ecf8ef;stroke:#2f855a;stroke-width:1.5}
+    .vol{fill:#fff7e0;stroke:#b7791f;stroke-width:1.5}
+    .host{fill:#f6f2fc;stroke:#6b46c1;stroke-width:1.5;stroke-dasharray:6 4}
+    .pan{fill:#f7fafc;stroke:#cbd5e0;stroke-width:1.2}
+    .code{fill:#f7fafc;stroke:#a0aec0;stroke-width:1.2}
+    .gpu{fill:#fde8e8;stroke:#c53030;stroke-width:1.2}
+    .ar{stroke:#4a5568;stroke-width:1.6;fill:none}
+    .ard{stroke:#4a5568;stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+  </style>
+  <rect x="0" y="0" width="980" height="850" fill="#ffffff"/>
+
+  <text x="24" y="38" class="t">granite-vlm – Granite Docling V2 i vLLM</text>
+  <text x="24" y="62" class="st">vllm/vllm-openai:v0.35.0 (låst digest); modellen väljs med GRANITE_MODEL=500m|2b</text>
+
+  <!-- Anropare -->
+  <rect x="16" y="90" width="284" height="96" rx="10" class="ext"/>
+  <text x="28" y="112" class="h">docling (pipeline=vlm)</text>
+  <text x="28" y="132" class="s">en sida i taget som PNG</text>
+  <text x="28" y="150" class="s">(pdfium, skala 2); endpoint</text>
+  <text x="28" y="170" class="m">DOCLING_RS_VLM_ENDPOINT</text>
+
+  <rect x="16" y="206" width="284" height="80" rx="10" class="own"/>
+  <text x="28" y="228" class="h">docmirror</text>
+  <text x="28" y="248" class="s">modellkontroll före första</text>
+  <text x="28" y="266" class="s">VLM-anropet (--model = servad modell)</text>
+
+  <line x1="300" y1="138" x2="338" y2="138" class="ar" marker-end="url(#a)"/>
+  <text x="319" y="130" class="lbl" text-anchor="middle">HTTP</text>
+  <line x1="300" y1="246" x2="338" y2="246" class="ar" marker-end="url(#a)"/>
+  <text x="319" y="238" class="lbl" text-anchor="middle">HTTP</text>
+
+  <!-- Anropets form -->
+  <rect x="16" y="306" width="284" height="300" rx="10" class="code"/>
+  <text x="28" y="328" class="hb">Anropet från docling (förenklat)</text>
+  <text x="28" y="350" class="mc">POST /v1/chat/completions</text>
+  <text x="28" y="370" class="mc">{"model": "&lt;repo-id&gt;",</text>
+  <text x="36" y="387" class="mc">"messages": [{"role": "user",</text>
+  <text x="44" y="404" class="mc">"content": [</text>
+  <text x="52" y="421" class="mc">{"type": "text",</text>
+  <text x="60" y="438" class="mc">"text": "&lt;doclang&gt;"},</text>
+  <text x="52" y="455" class="mc">{"type": "image_url", …PNG}]}],</text>
+  <text x="36" y="472" class="mc">"temperature": 0,</text>
+  <text x="36" y="489" class="mc">"skip_special_tokens": false,</text>
+  <text x="36" y="506" class="mc">"stop": ["&lt;/doclang&gt;", …],</text>
+  <text x="36" y="523" class="mc">"include_stop_str_in_output":</text>
+  <text x="52" y="540" class="mc">true,</text>
+  <text x="36" y="557" class="mc">"mm_processor_kwargs":</text>
+  <text x="52" y="574" class="mc">{"fine_route": true}}</text>
+  <text x="28" y="596" class="s">fine_route bara för 500m (EXTRA_BODY)</text>
+
+  <!-- granite-vlm -->
+  <rect x="340" y="90" width="624" height="428" rx="12" class="ext"/>
+  <rect x="910" y="80" width="40" height="20" rx="4" class="gpu"/>
+  <text x="930" y="95" class="gt" text-anchor="middle">GPU</text>
+  <text x="354" y="114" class="h">granite-vlm</text>
+  <text x="950" y="114" class="m" text-anchor="end">:8000</text>
+  <text x="354" y="134" class="s">vllm serve via startskript i compose.yaml, shm 8 GB, nätverket backend</text>
+
+  <rect x="354" y="148" width="266" height="104" rx="8" class="pan"/>
+  <text x="366" y="168" class="hb">Endpoints (OpenAI-kompatibla)</text>
+  <text x="366" y="190" class="m">GET /v1/models</text>
+  <text x="366" y="212" class="m">POST /v1/chat/completions</text>
+  <text x="366" y="234" class="m">GET /health</text>
+  <text x="470" y="234" class="s">(healthcheck)</text>
+
+  <rect x="354" y="264" width="266" height="66" rx="8" class="pan"/>
+  <text x="366" y="284" class="hb">Miljö</text>
+  <text x="366" y="304" class="m">HF_HOME=/models</text>
+  <text x="366" y="322" class="m">HF_HUB_OFFLINE=1</text>
+
+  <rect x="636" y="148" width="314" height="182" rx="8" class="pan"/>
+  <text x="648" y="168" class="hb">Flaggor (båda modellerna)</text>
+  <text x="648" y="190" class="m">--revision &lt;låst sha&gt;</text>
+  <text x="648" y="208" class="m">--served-model-name &lt;repo-id&gt;</text>
+  <text x="648" y="226" class="m">--model-impl transformers</text>
+  <text x="648" y="244" class="m">--max-model-len 32768</text>
+  <text x="648" y="262" class="m">--limit-mm-per-prompt image:1</text>
+  <text x="648" y="280" class="m">--speculative-config mtp, 3</text>
+  <text x="648" y="298" class="m">--api-server-count 2</text>
+  <text x="648" y="320" class="s">namnet styr prompten &lt;doclang&gt; i docling</text>
+
+  <rect x="354" y="346" width="290" height="156" rx="8" class="mod"/>
+  <text x="366" y="366" class="hb">GRANITE_MODEL=500m (standard)</text>
+  <text x="366" y="386" class="mc">ibm-granite/granite-docling-v2-500m</text>
+  <text x="366" y="404" class="mc">@5c755096c2bda47ca448…</text>
+  <text x="366" y="426" class="mc">--gpu-memory-utilization 0.30</text>
+  <text x="366" y="444" class="mc">--trust-request-mm-kwargs</text>
+  <text x="366" y="466" class="s">fin väg (fine_route) för alla sidor</text>
+  <text x="366" y="484" class="s">0,30 är preliminärt (delar kort med svg)</text>
+
+  <rect x="660" y="346" width="290" height="156" rx="8" class="mod"/>
+  <text x="672" y="366" class="hb">GRANITE_MODEL=2b</text>
+  <text x="672" y="386" class="mc">ibm-granite/granite-docling-v2-2b</text>
+  <text x="672" y="404" class="mc">@1188de9c73d1944d15bb…</text>
+  <text x="672" y="426" class="s">ingen fin väg</text>
+  <text x="672" y="444" class="s">GPU-minne: vLLM-standard 0,9, eller</text>
+  <text x="672" y="462" class="mc">GRANITE_GPU_MEMORY_UTILIZATION</text>
+  <text x="672" y="484" class="s">samma GRANITE_MODEL i alla tre tjänster</text>
+
+  <!-- models -->
+  <rect x="340" y="548" width="300" height="58" rx="10" class="vol"/>
+  <text x="354" y="570" class="h">Volym models</text>
+  <text x="354" y="590" class="s">vikter på låst revision, fylls av fetch-models</text>
+  <line x1="490" y1="548" x2="490" y2="520" class="ard" marker-end="url(#a)"/>
+
+  <rect x="660" y="548" width="304" height="58" rx="10" class="pan"/>
+  <text x="672" y="570" class="hb">Svenska</text>
+  <text x="672" y="590" class="s">ej i modellkortet; bilder går native</text>
+
+  <!-- Utdatakedja -->
+  <text x="24" y="640" class="lbl">Svaret: från DocLang till sökbar Markdown</text>
+  <rect x="16" y="652" width="218" height="70" rx="8" class="ext"/>
+  <text x="28" y="672" class="hb">granite-vlm</text>
+  <text x="28" y="690" class="s">DocLang: XML-taggar med</text>
+  <text x="28" y="708" class="s">&lt;loc_N&gt;-bbox, OTSL-tabeller</text>
+  <rect x="258" y="652" width="218" height="70" rx="8" class="ext"/>
+  <text x="270" y="672" class="hb">docling</text>
+  <text x="270" y="690" class="s">DocLang → DoclingDocument</text>
+  <text x="270" y="708" class="s">prov: sida och bbox</text>
+  <rect x="500" y="652" width="218" height="70" rx="8" class="own"/>
+  <text x="512" y="672" class="hb">docmirror</text>
+  <text x="512" y="690" class="s">mapper → ConvertedDocument</text>
+  <text x="512" y="708" class="s">writer → Markdown</text>
+  <rect x="742" y="652" width="222" height="70" rx="8" class="vol"/>
+  <text x="754" y="672" class="hb">.md i DST</text>
+  <text x="754" y="690" class="s">route: "vlm", page=-markörer</text>
+  <text x="754" y="708" class="s">partial om en sida kapas</text>
+  <line x1="234" y1="687" x2="256" y2="687" class="ar" marker-end="url(#a)"/>
+  <line x1="476" y1="687" x2="498" y2="687" class="ar" marker-end="url(#a)"/>
+  <line x1="718" y1="687" x2="740" y2="687" class="ar" marker-end="url(#a)"/>
+
+  <!-- Placering -->
+  <rect x="16" y="740" width="948" height="72" rx="10" class="pan"/>
+  <text x="30" y="772" class="hb">Placering</text><text x="30" y="790" class="s">samma API</text>
+  <rect x="200" y="752" width="180" height="50" rx="8" class="ext"/>
+  <text x="212" y="772" class="hb">Lokalt, NVIDIA-GPU</text>
+  <text x="212" y="790" class="s">profilen gpu</text>
+  <rect x="392" y="752" width="180" height="50" rx="8" class="ext"/>
+  <text x="404" y="772" class="hb">Lokalt, CPU</text>
+  <text x="404" y="790" class="s">långsammare</text>
+  <rect x="584" y="752" width="180" height="50" rx="8" class="host"/>
+  <text x="596" y="772" class="hb">Fjärrvärd</text>
+  <text x="596" y="790" class="s">vlm.url + VLM_ENDPOINT</text>
+  <rect x="776" y="752" width="176" height="50" rx="8" class="own"/>
+  <text x="788" y="772" class="hb">mock-granite</text>
+  <text x="788" y="790" class="s">profilen mock</text>
+
+  <!-- Teckenförklaring -->
+  <rect x="24" y="824" width="22" height="14" rx="3" class="own"/>
+  <text x="52" y="836" class="s">egen avbild</text>
+  <rect x="146" y="824" width="22" height="14" rx="3" class="ext"/>
+  <text x="174" y="836" class="s">tredjepartsavbild</text>
+  <rect x="306" y="824" width="22" height="14" rx="3" class="vol"/>
+  <text x="334" y="836" class="s">volym, data</text>
+  <rect x="430" y="824" width="22" height="14" rx="3" class="host"/>
+  <text x="458" y="836" class="s">extern</text>
+  <rect x="524" y="822" width="36" height="18" rx="4" class="gpu"/>
+  <text x="542" y="836" class="gt" text-anchor="middle">GPU</text>
+  <text x="568" y="836" class="s">kräver NVIDIA-GPU</text>
+</svg>

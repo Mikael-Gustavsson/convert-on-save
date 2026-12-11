@@ -1,0 +1,230 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 900" width="980" height="900" role="img" aria-labelledby="title desc">
+  <title id="title">docmirror – moduler och dataflöde</title>
+  <desc id="desc">Modulerna i crates/docmirror/src: cli, config, logging, crawler, router, converters, images, text, writer, index, evaluate, invariants och klienterna mot docling, granite-vlm och svg-worker, med dataflödet från /src till /dst och /state.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
+    </marker>
+  </defs>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1a202c;font-size:13px}
+    .t{font-size:22px;font-weight:700}
+    .st{font-size:14px;fill:#4a5568}
+    .h{font-size:15px;font-weight:700}
+    .hb{font-size:13px;font-weight:700}
+    .s{font-size:12px;fill:#4a5568}
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+    .mh{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:700}
+    .lbl{font-size:12px;font-weight:600;fill:#2d3748}
+    .nl{font-size:13px;font-weight:600;fill:#4a5568}
+    .gt{font-size:12px;font-weight:700;fill:#c53030}
+    .own{fill:#ebf4ff;stroke:#2b6cb0;stroke-width:1.5}
+    .mod{fill:#ffffff;stroke:#5a86c4;stroke-width:1.2}
+    .ext{fill:#ecf8ef;stroke:#2f855a;stroke-width:1.5}
+    .vol{fill:#fff7e0;stroke:#b7791f;stroke-width:1.5}
+    .host{fill:#f6f2fc;stroke:#6b46c1;stroke-width:1.5;stroke-dasharray:6 4}
+    .net{fill:none;stroke:#718096;stroke-width:1.5;stroke-dasharray:9 5}
+    .pan{fill:#f7fafc;stroke:#cbd5e0;stroke-width:1.2}
+    .bar{fill:#dbe8f8;stroke:#5a86c4;stroke-width:1.2}
+    .gpu{fill:#fde8e8;stroke:#c53030;stroke-width:1.2}
+    .ar{stroke:#4a5568;stroke-width:1.6;fill:none}
+    .ard{stroke:#4a5568;stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+  </style>
+  <rect x="0" y="0" width="980" height="900" fill="#ffffff"/>
+
+  <text x="24" y="38" class="t">docmirror – moduler och dataflöde</text>
+  <text x="24" y="62" class="st">crates/docmirror/src: en statisk binär som bara pratar HTTP med ML-tjänsterna</text>
+
+  <!-- Externa gränssnitt överst -->
+  <rect x="16" y="78" width="180" height="64" rx="8" class="vol"/>
+  <text x="28" y="100" class="h">Källträd</text>
+  <text x="28" y="120" class="m">/src :ro</text>
+  <text x="28" y="136" class="s">bind, skrivs aldrig</text>
+
+  <rect x="212" y="78" width="258" height="64" rx="8" class="host"/>
+  <text x="224" y="98" class="hb">CLI (ENTRYPOINT /docmirror)</text>
+  <text x="224" y="116" class="m">convert · evaluate</text>
+  <text x="224" y="134" class="m">check · healthcheck</text>
+
+  <rect x="486" y="78" width="258" height="64" rx="8" class="host"/>
+  <text x="498" y="98" class="hb">Konfiguration</text>
+  <text x="498" y="116" class="m">/config/config.toml :ro</text>
+  <text x="498" y="134" class="s">miljö DOCMIRROR_* och flaggor</text>
+
+  <rect x="760" y="78" width="204" height="64" rx="8" class="pan"/>
+  <text x="772" y="98" class="hb">Avbild (runtime)</text>
+  <text x="772" y="116" class="s">FROM scratch, cirka 16 MB</text>
+  <text x="772" y="134" class="s">musl-binär, USER 65532</text>
+
+  <!-- Container -->
+  <rect x="16" y="160" width="788" height="588" rx="12" class="own"/>
+  <text x="32" y="188" class="h">docmirror</text>
+  <text x="32" y="208" class="s">crates/docmirror</text>
+
+  <line x1="160" y1="142" x2="160" y2="304" class="ar" marker-end="url(#a)"/>
+  <line x1="300" y1="142" x2="300" y2="194" class="ar" marker-end="url(#a)"/>
+  <line x1="530" y1="142" x2="530" y2="194" class="ar" marker-end="url(#a)"/>
+
+  <rect x="212" y="196" width="184" height="66" rx="8" class="mod"/>
+  <text x="224" y="216" class="mh">cli</text>
+  <text x="224" y="234" class="s">clap, underkommandon</text>
+  <text x="224" y="252" class="s">slutkod 0 · 1 · 2 · 130</text>
+
+  <rect x="408" y="196" width="184" height="66" rx="8" class="mod"/>
+  <text x="420" y="216" class="mh">config</text>
+  <text x="420" y="234" class="s">standard &lt; fil &lt; miljö</text>
+  <text x="420" y="252" class="s">&lt; flaggor; validering</text>
+
+  <rect x="604" y="196" width="184" height="66" rx="8" class="mod"/>
+  <text x="616" y="216" class="mh">logging</text>
+  <text x="616" y="234" class="s">tracing → stdout (JSON)</text>
+  <text x="616" y="252" class="s">logs/run-&lt;tid&gt;.jsonl</text>
+
+  <text x="190" y="290" class="lbl">pipeline::convert: avstämning → crawl → beslut → konvertering → städning</text>
+
+  <!-- R2: flödet -->
+  <rect x="40" y="306" width="132" height="90" rx="8" class="mod"/>
+  <text x="52" y="326" class="mh">crawler</text>
+  <text x="52" y="344" class="s">rekursiv crawl,</text>
+  <text x="52" y="362" class="s">exclude, dolda</text>
+  <text x="52" y="380" class="s">och temp-filer</text>
+
+  <rect x="190" y="306" width="132" height="90" rx="8" class="mod"/>
+  <text x="202" y="326" class="mh">router</text>
+  <text x="202" y="344" class="s">native | vlm |</text>
+  <text x="202" y="362" class="s">unsupported,</text>
+  <text x="202" y="380" class="s">refine_route</text>
+
+  <rect x="344" y="306" width="228" height="90" rx="8" class="mod"/>
+  <text x="356" y="326" class="mh">converters</text>
+  <text x="356" y="344" class="m">DoclingConverter</text>
+  <text x="356" y="362" class="m">UnsupportedConverter</text>
+  <text x="356" y="380" class="s">→ model::ConvertedDocument</text>
+
+  <rect x="612" y="306" width="176" height="90" rx="8" class="mod"/>
+  <text x="624" y="326" class="mh">writer</text>
+  <text x="624" y="344" class="s">frontmatter, källrad,</text>
+  <text x="624" y="362" class="s">loc, image-text-block</text>
+  <text x="624" y="380" class="s">fsio: temp + rename</text>
+
+  <line x1="172" y1="340" x2="188" y2="340" class="ar" marker-end="url(#a)"/>
+  <line x1="322" y1="340" x2="342" y2="340" class="ar" marker-end="url(#a)"/>
+  <line x1="572" y1="330" x2="610" y2="330" class="ar" marker-end="url(#a)"/>
+
+  <!-- R3 -->
+  <rect x="40" y="424" width="282" height="72" rx="8" class="mod"/>
+  <text x="52" y="444" class="mh">text</text>
+  <text x="52" y="462" class="s">normalize · paragraph · table_cell</text>
+  <text x="52" y="480" class="s">dehyphenate; styrs av [normalize]</text>
+
+  <rect x="40" y="512" width="282" height="90" rx="8" class="mod"/>
+  <text x="52" y="532" class="mh">evaluate · invariants</text>
+  <text x="52" y="550" class="s">evaluate: convert + rapport</text>
+  <text x="52" y="568" class="s">(questions, metrics, render med resvg)</text>
+  <text x="52" y="586" class="s">invariants::check(dst) för check</text>
+
+  <rect x="344" y="424" width="228" height="170" rx="8" class="mod"/>
+  <text x="356" y="444" class="mh">images (bildflöde)</text>
+  <text x="356" y="464" class="s">probe: format, min_side_px</text>
+  <text x="356" y="482" class="s">classify: diagram | photo</text>
+  <text x="356" y="500" class="s">dedup: sha256 + svg_params</text>
+  <text x="356" y="518" class="s">preprocess: 2048², grå kant</text>
+  <text x="356" y="536" class="m">vector::SvgProcessor</text>
+  <text x="356" y="554" class="m">RasterProcessor</text>
+  <text x="356" y="572" class="s">multipage (flersidig TIFF)</text>
+
+  <rect x="612" y="424" width="176" height="170" rx="8" class="mod"/>
+  <text x="624" y="444" class="mh">index</text>
+  <text x="624" y="464" class="s">Id: 128 bit, base32</text>
+  <text x="624" y="482" class="s">poster: meta · doc ·</text>
+  <text x="624" y="500" class="s">asset</text>
+  <text x="624" y="518" class="s">journal + fsync</text>
+  <text x="624" y="536" class="s">reconcile vid start</text>
+  <text x="624" y="554" class="s">atomisk snapshot</text>
+  <text x="624" y="572" class="s">vid kontrollpunkt</text>
+
+  <line x1="458" y1="396" x2="458" y2="422" class="ar" marker-end="url(#a)"/>
+  <text x="466" y="415" class="s">bilder</text>
+  <path d="M572,450 H592 V376 H610" class="ar" marker-end="url(#a)"/>
+  <line x1="700" y1="396" x2="700" y2="422" class="ar" marker-end="url(#a)"/>
+  <text x="708" y="415" class="s">poster</text>
+
+  <!-- R4: klienter -->
+  <path d="M344,384 H333 V624" class="ar" marker-end="url(#a)"/>
+  <rect x="40" y="626" width="298" height="76" rx="8" class="mod"/>
+  <text x="52" y="646" class="mh">clients::docling (schema, mapper)</text>
+  <text x="52" y="664" class="s">rs: POST /v1/convert</text>
+  <text x="52" y="682" class="s">py: POST /v1/convert/file</text>
+
+  <rect x="358" y="626" width="142" height="76" rx="8" class="mod"/>
+  <text x="370" y="646" class="mh">clients::openai</text>
+  <text x="370" y="664" class="s">GET /v1/models</text>
+  <text x="370" y="682" class="s">modellkontroll</text>
+  <line x1="338" y1="664" x2="356" y2="664" class="ar" marker-end="url(#a)"/>
+
+  <rect x="520" y="626" width="268" height="76" rx="8" class="mod"/>
+  <text x="532" y="646" class="mh">clients::svg + svg_validate</text>
+  <text x="532" y="664" class="s">POST /v1/chat/completions</text>
+  <text x="532" y="682" class="s">extrahera &lt;svg&gt;, XML, storlek</text>
+  <line x1="550" y1="594" x2="550" y2="624" class="ar" marker-end="url(#a)"/>
+  <text x="558" y="614" class="s">diagram</text>
+
+  <rect x="40" y="710" width="748" height="26" rx="6" class="bar"/>
+  <text x="414" y="728" class="s" text-anchor="middle">clients::http – reqwest (rustls), tidsgräns, omförsök med backoff, semafor per tjänst</text>
+
+  <!-- Externa tjänster -->
+  <line x1="190" y1="736" x2="190" y2="782" class="ar" marker-end="url(#a)"/>
+  <text x="198" y="764" class="s">HTTP multipart</text>
+  <line x1="429" y1="736" x2="429" y2="782" class="ar" marker-end="url(#a)"/>
+  <text x="437" y="764" class="s">HTTP</text>
+  <line x1="654" y1="736" x2="654" y2="782" class="ar" marker-end="url(#a)"/>
+  <text x="662" y="764" class="s">OpenAI API</text>
+
+  <rect x="40" y="784" width="298" height="60" rx="8" class="ext"/>
+  <text x="52" y="806" class="h">docling</text>
+  <text x="326" y="806" class="m" text-anchor="end">:5001</text>
+  <text x="52" y="830" class="s">docling-rs-serve eller docling-py</text>
+
+  <rect x="358" y="784" width="142" height="60" rx="8" class="ext"/>
+  <rect x="454" y="774" width="40" height="20" rx="4" class="gpu"/>
+  <text x="474" y="789" class="gt" text-anchor="middle">GPU</text>
+  <text x="370" y="808" class="h">granite-vlm</text>
+  <text x="370" y="830" class="m">:8000/v1</text>
+
+  <rect x="520" y="784" width="268" height="60" rx="8" class="own"/>
+  <rect x="742" y="774" width="40" height="20" rx="4" class="gpu"/>
+  <text x="762" y="789" class="gt" text-anchor="middle">GPU</text>
+  <text x="532" y="808" class="h">svg-worker</text>
+  <text x="532" y="830" class="m">:8000/v1</text>
+
+  <!-- Höger: utdata -->
+  <rect x="824" y="306" width="140" height="90" rx="8" class="vol"/>
+  <text x="836" y="326" class="mh">/dst</text>
+  <text x="836" y="344" class="s">*.md</text>
+  <text x="836" y="362" class="s">_assets/xx/id.*</text>
+  <text x="836" y="380" class="s">_index.jsonl</text>
+  <line x1="788" y1="336" x2="822" y2="336" class="ar" marker-end="url(#a)"/>
+  <path d="M788,440 H880 V398" class="ar" marker-end="url(#a)"/>
+
+  <rect x="824" y="470" width="140" height="90" rx="8" class="vol"/>
+  <text x="836" y="490" class="mh">/state</text>
+  <text x="836" y="508" class="s">journal.jsonl</text>
+  <text x="836" y="526" class="s">logs/run-*.jsonl</text>
+  <text x="836" y="544" class="s">reports/</text>
+  <line x1="790" y1="516" x2="822" y2="516" class="ar" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <!-- Teckenförklaring -->
+  <rect x="24" y="866" width="22" height="14" rx="3" class="mod"/>
+  <text x="52" y="878" class="s">modul</text>
+  <rect x="110" y="866" width="22" height="14" rx="3" class="own"/>
+  <text x="138" y="878" class="s">egen avbild</text>
+  <rect x="232" y="866" width="22" height="14" rx="3" class="ext"/>
+  <text x="260" y="878" class="s">tredjepartsavbild</text>
+  <rect x="392" y="866" width="22" height="14" rx="3" class="vol"/>
+  <text x="420" y="878" class="s">montering, data</text>
+  <rect x="546" y="866" width="22" height="14" rx="3" class="host"/>
+  <text x="574" y="878" class="s">externt gränssnitt</text>
+  <rect x="712" y="864" width="36" height="18" rx="4" class="gpu"/>
+  <text x="730" y="878" class="gt" text-anchor="middle">GPU</text>
+  <text x="756" y="878" class="s">kräver NVIDIA-GPU</text>
+</svg>

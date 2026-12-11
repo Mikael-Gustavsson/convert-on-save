@@ -17,32 +17,18 @@ Instruktioner för utvecklare och agenter: [AGENTS.md](AGENTS.md).
 
 ## Arkitektur
 
+![Systemöversikt: docmirror, docling, granite-vlm, svg-worker, nätverk och volymer](docs/diagrams/oversikt.svg)
+
 All körning sker i containrar via [`compose.yaml`](compose.yaml). `docmirror` är en
 statiskt länkad Rust-binär i en tom avbild (`FROM scratch`, cirka 16 MB, användare
-65532) som bara pratar HTTP; all ML körs i egna containrar.
+65532) som bara pratar HTTP; all ML körs i egna containrar. `docling` konverterar
+dokumenten (native, eller via Granite Docling V2 i `granite-vlm` för skannade sidor),
+och `svg-worker` (Unlimited-SVG) ritar om diagram som SVG. Foton och diagram som inte
+blir giltig SVG sparas som originalraster. Nätverket `backend` är internt; bara
+`fetch-models` når internet, för att hämta modellvikterna.
 
-| Tjänst | Ansvar | GPU |
-|---|---|---|
-| `docmirror` (`-cpu`, `-py`, `-mock`) | Crawl, routing, hashning, HTTP-anrop, SVG-validering, skrivning, index, journal, loggar, utvärdering | Nej |
-| `docling` | Dokumentkonvertering (native och VLM-väg), bildextraktion och -klassificering, OCR (Tesseract `swe`). `docling-rs-serve` 2.100.1 | Nej |
-| `docling-py` | Alternativ backend: Python-`docling-serve` (profilen `docling-py`) | Nej |
-| `granite-vlm` | Granite Docling V2 (500M eller 2B) i vLLM v0.35.0, för skannade PDF:er | Ja |
-| `svg-worker` | Unlimited-SVG i vLLM v0.33.0 (patchad vid build), ritar om diagram som SVG | Ja |
-| `fetch-models` | Engångsjobb: laddar ner låsta modellrevisioner till volymen `models` | Nej |
-| `mock-granite`, `mock-svg` | OpenAI-kompatibla mockar av de två GPU-tjänsterna (profilen `mock`) | Nej |
-
-Nätverket `backend` är internt (ingen utgående trafik); bara `fetch-models` når internet.
-
-```
-crawl /src ─► router ─► docling (native | VLM via granite-vlm)
-                │              └─► DoclingDocument + bilder
-                ├─► fristående bild ─► docling (OCR) + bildflöde
-                └─► okänt format ─► unsupported (.md med förklaring)
-bildflöde: storlekströskel ─► klassificering (diagram/foto) ─► dedup
-          ─► svg-worker (diagram) ─► validering ─► _assets/<xx>/<id>.svg
-                                  └─ foto eller misslyckad SVG ─► originalraster
-skrivning: .md (atomiskt) ─► journal (/state) ─► _index.jsonl (atomisk snapshot)
-```
+En bild per delsystem (docmirror, docling, granite-vlm, svg-worker, utdata, bygge och
+profiler) med gränssnitt, modeller och versioner: [docs/arkitektur.md](docs/arkitektur.md).
 
 Körningen är inkrementell: oförändrade filer (storlek, mtime, SHA-256) konverteras inte
 igen, borttagna eller undantagna källor städas, och samma bild i flera dokument lagras
@@ -139,6 +125,7 @@ Svar från Docling begränsas av `docling.max_response_bytes` (256 MiB).
 
 Kombinera inte `gpu`/`cpu` med `docling-py`, och inte `gpu` med `mock` (samma
 nätverksnamn). `gpu` kräver NVIDIA Container Toolkit och att `fetch-models` har körts.
+Vilka tjänster varje profil startar: [docs/diagrams/profiler.svg](docs/diagrams/profiler.svg).
 
 ## Drift: nattlig körning
 
@@ -213,28 +200,14 @@ som misslyckad (slutkod 2) och försöks igen nästa körning.
 
 ## Utdata
 
-```
-DST/
-├── _index.jsonl                    # metadata per dokument och bild (aldrig text)
-├── _assets/3f/3fq7….svg            # alla bilder, slumpade id:n, delas mellan dokument
-├── avtal/Avtal 2024 – leverantör.pdf.md
-├── presentationer/Projektöversikt.pptx.md
-└── …                               # en .md per källfil, speglad katalogstruktur
-```
+![Utdatakontraktet: DST-trädet, en .md, _index.jsonl och vägen från träff till original](docs/diagrams/utdata.svg)
 
 Kontraktet (fullständigt i [AGENTS.md avsnitt 3](AGENTS.md#3-utdatakontrakt-invarianter-som-aldrig-får-brytas))
-är ett publikt gränssnitt mot sökskillen och ändras bara med höjt `schema` i `_index.jsonl`:
-
-- **Frontmatter** (YAML) med id, `source_path`, `source_url`, filtyp, antal sidor/bilder/blad,
-  storlek, mtime, SHA-256, väg (`native`/`vlm`), versioner, `status` och asset-id:n.
-- **Källrad** direkt efter frontmatter, med länk till originalet.
-- **Lägesmarkörer** på egen rad: `<!-- docmirror:loc page=3 -->` (PDF, TIFF),
-  `slide=7` (PPTX), `sheet="Budget 2025"` (XLSX). Läget för en träff på rad *n* är
-  **närmaste markör ovanför**.
-- **Bilder** länkas relativt (`../_assets/…`) och följs av bildens text i ett block
-  `<!-- docmirror:image-text <id> -->` … `<!-- /docmirror:image-text -->`.
-- Filer som inte kan konverteras får ändå en `.md` (`status: "unsupported"` eller
-  `"failed"`) med förklaring, så att de syns i sökningar på filnamn.
+är ett publikt gränssnitt mot sökskillen och ändras bara med höjt `schema` i `_index.jsonl`.
+Lägesmarkörerna är `page=` (PDF, TIFF), `slide=` (PPTX) och `sheet=` (XLSX); läget för en
+träff på rad *n* är **närmaste markör ovanför**. Filer som inte kan konverteras får ändå
+en `.md` (`status: "unsupported"` eller `"failed"`) med förklaring, så att de syns i
+sökningar på filnamn.
 
 Exempel (`presentationer/Projektöversikt.pptx.md`, profilen `cpu`, förkortat):
 
@@ -335,7 +308,9 @@ docker build -f docker/docmirror.Dockerfile --target runtime -t docmirror:dev .
 ```
 
 Kodkonventioner, moduler och beslut: [AGENTS.md](AGENTS.md). Testkorpusen:
-[tests/fixtures/README.md](tests/fixtures/README.md).
+[tests/fixtures/README.md](tests/fixtures/README.md). Byggstegen och kontrollkedjan
+(pre-commit, CI, release-check, release-agenten) i bild:
+[docs/arkitektur.md](docs/arkitektur.md#bygge-test-och-release).
 
 ## Release
 
