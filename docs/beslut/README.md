@@ -125,3 +125,4 @@ Regressionstester för granskningsfixarna heter `review_NN_*` (NN = fyndets numm
 | 0115 | [watch: schemaläggaren](0115-watch-schemalaggare.md) | WP11 | 2026-12-11 | Gällande |
 | 0116 | [Spärr mot massborttagning i watch](0116-massborttagningsparr.md) | WP11 | 2026-12-11 | Gällande |
 | 0117 | [watch: drift, loggar, status och slutkoder](0117-watch-drift.md) | WP11 | 2026-12-11 | Gällande |
+| 0118 | [Ingen nattlig timer som driftform](0118-ingen-nattlig-timer.md) | WP11 | 2026-12-12 | Gällande |

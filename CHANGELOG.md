@@ -22,8 +22,8 @@ separat med `schema` i `_meta`-posten.
 - `docmirror healthcheck --watch`: kod 1 om statusfilen saknas eller är inaktuell.
 - Compose: `docmirror-watch`, `docmirror-watch-cpu`, `docmirror-watch-cpu-vlm`,
   `docmirror-watch-mock` (`restart: unless-stopped`), samt `docmirror-watch-live` och
-  `itest-watch` (levande test i profilen `mock`). README: drift med `watch` som standard,
-  nattlig timer som alternativ.
+  `itest-watch` (levande test i profilen `mock`). README: drift med `watch`; nattlig timer
+  (systemd, Schemaläggaren) stöds inte längre (beslut 0118).
 - `scripts/release-check.sh --watch` (steg j): levande test med inotify och med polling,
   och slutkod 0 efter SIGTERM.
 - **WP10 (#11):** Granite Docling V2 och Unlimited-SVG på CPU, i egna avbilder

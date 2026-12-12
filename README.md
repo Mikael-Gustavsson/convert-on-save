@@ -226,62 +226,20 @@ startar alltså om efter en omstart av Docker. Med `docker compose run` går sam
   nästa utlösare. Fel i `DST`, index eller journal avslutar tjänsten (kod 1), och Docker
   startar om den.
 
-### Alternativ: nattlig körning
+### Engångskörning med `convert`
 
-`docmirror convert` är ett batchjobb. Kör det nattligt om en långlivad tjänst inte
-passar; varje körning tar bara det som ändrats.
-
-**Linux (systemd):** `/etc/systemd/system/docmirror.service`
-
-```ini
-[Unit]
-Description=docmirror: spegla projektkatalogen till Markdown
-Requires=docker.service
-After=docker.service network-online.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/opt/convert-on-save
-ExecStart=/usr/bin/docker compose --profile cpu run --rm docmirror-cpu convert /src /dst --prune
-ExecStartPost=/usr/bin/docker compose --profile cpu down
-# Slutkod 2 = enstaka filer misslyckades; de försöks igen nästa natt.
-# 130 = avbruten av SIGTERM/SIGINT efter kontrollpunkt; resten tas nästa körning.
-SuccessExitStatus=2 130
-```
-
-`/etc/systemd/system/docmirror.timer`
-
-```ini
-[Unit]
-Description=docmirror varje natt
-
-[Timer]
-OnCalendar=*-*-* 02:30
-Persistent=true
-RandomizedDelaySec=10m
-
-[Install]
-WantedBy=timers.target
-```
+Nattlig körning med en timer på värden (systemd, Schemaläggaren) stöds inte längre;
+`watch` gör det jobbet ([beslut 0118](docs/beslut/0118-ingen-nattlig-timer.md)).
+`docmirror convert` finns kvar för engångskörningar: första fyllningen av ett stort
+`DST`, en avsiktlig borttagning efter att spärren slagit till (`--prune`), `--force`
+efter ett verktygsbyte, och i release-kontrollen.
 
 ```sh
-sudo systemctl daemon-reload && sudo systemctl enable --now docmirror.timer
-journalctl -u docmirror.service      # sammanfattningen är en JSON-rad {"summary":…}
+docker compose --profile cpu run --rm docmirror-cpu convert /src /dst --prune
 ```
 
-**Windows (Schemaläggaren):**
-
-```powershell
-$action = New-ScheduledTaskAction -Execute "docker" `
-  -Argument "compose --profile cpu run --rm docmirror-cpu convert /src /dst --prune" `
-  -WorkingDirectory "C:\drift\convert-on-save"
-$trigger = New-ScheduledTaskTrigger -Daily -At 02:30
-Register-ScheduledTask -TaskName "docmirror" -Action $action -Trigger $trigger `
-  -Description "Spegla projektkatalogen till Markdown" -RunLevel Limited
-```
-
-Docker Desktop måste vara igång för användaren som kör uppgiften. Körloggar
-(`run-<tid>.jsonl`) och journal ligger i volymen `state` (`/state`), aldrig i `DST`.
+Körloggar (`run-<tid>.jsonl`) och journal ligger i volymen `state` (`/state`), aldrig i
+`DST`.
 
 **En state-volym per `DST`.** Journalen i `state` hör till ett bestämt `DST` (`dst_id` i
 `_index.jsonl`). Pekar samma volym på ett annat `DST` avbryts körningen med ett fel; använd

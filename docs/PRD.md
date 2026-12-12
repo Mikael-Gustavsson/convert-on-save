@@ -43,7 +43,7 @@ Ett projekt producerar dokument i många format (Office, PDF, skannat, bilder) p
 
 1. Som projektmedlem vill jag att en fråga om "budget för arbetsgrupp IT" ger en träff i `budget.xlsx.md` med `sheet="Budget 2025"` och en länk till originalfilen, så att jag kan kontrollera siffran.
 2. Som projektmedlem vill jag att text i ett organisationsschema (en bild i en PPTX) går att hitta, så att jag inte missar information som bara finns i bilder.
-3. Som driftansvarig vill jag köra `docker compose run --rm docmirror convert /src /dst` nattligt och få en sammanfattning med antal per status och lista över misslyckade filer.
+3. Som driftansvarig vill jag köra `docker compose up -d docmirror-watch-cpu` (eller motsvarande profil) som långlivad tjänst och få en sammanfattning per pass med antal per status och lista över misslyckade filer. (Tidigare: `convert` nattligt med timer; ersatt enligt [beslut 0118](beslut/0118-ingen-nattlig-timer.md).)
 4. Som driftansvarig vill jag kunna undanta en känslig katalog med en `.docmirror-ignore`-fil.
 5. Som utvecklare vill jag köra `docker compose --profile dev run --rm test` och få samma resultat som release-kontrollen.
 6. Som utvecklare vill jag att `--force` skriver om alla `.md`-filer när verktyget har ändrats, utan att SVG:er genereras om i onödan.
