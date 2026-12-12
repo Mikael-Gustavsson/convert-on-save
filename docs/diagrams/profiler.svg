@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 904" width="980" height="904" role="img" aria-labelledby="title desc">
-  <title id="title">Compose-profiler och vilka tjänster de startar</title>
-  <desc id="desc">Matris över profilerna gpu, cpu, mock, docling-py, cpu-vlm, cpu-vlm-vllm, cpu-svg, remote, fetch-models och dev i compose.yaml och vilka tjänster var och en startar.</desc>
+  <title id="title">Compose profiles and which services they start</title>
+  <desc id="desc">Matrix of the profiles gpu, cpu, mock, docling-py, cpu-vlm, cpu-vlm-vllm, cpu-svg, remote, fetch-models and dev in compose.yaml and which services each one starts.</desc>
   <style>
     text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1a202c;font-size:13px}
     .t{font-size:22px;font-weight:700}
@@ -22,10 +22,10 @@
   </style>
   <rect x="0" y="0" width="980" height="904" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">Compose-profiler</text>
-  <text x="24" y="62" class="st">docker compose --profile &lt;profil&gt; … – vilka tjänster varje profil startar</text>
+  <text x="24" y="38" class="t">Compose profiles</text>
+  <text x="24" y="62" class="st">docker compose --profile &lt;profile&gt; … – which services each profile starts</text>
 
-  <!-- Kolumnrubriker: x-centrum 282, 373, 464, 555, 646, 737, 828, 919 -->
+  <!-- Column headers: x centres 282, 373, 464, 555, 646, 737, 828, 919 -->
   <rect x="238" y="84" width="88" height="30" rx="6" class="own"/>
   <text x="282" y="104" class="hd" text-anchor="middle">docmirror</text>
   <rect x="329" y="84" width="88" height="30" rx="6" class="ext"/>
@@ -47,7 +47,7 @@
   <rect x="628" y="118" width="36" height="18" rx="4" class="gpu"/>
   <text x="646" y="132" class="gt" text-anchor="middle">GPU</text>
 
-  <!-- Rader: y 142..198, 198..254, … -->
+  <!-- Rows: y 142..198, 198..254, … -->
   <rect x="16" y="142" width="948" height="56" class="row"/>
   <rect x="16" y="254" width="948" height="56" class="row"/>
   <rect x="16" y="366" width="948" height="56" class="row"/>
@@ -67,7 +67,7 @@
 
   <!-- gpu -->
   <text x="28" y="166" class="mh">gpu</text>
-  <text x="28" y="186" class="s">full körning: VLM och SVG</text>
+  <text x="28" y="186" class="s">full run: VLM and SVG</text>
   <rect x="244" y="157" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="175" class="ce" text-anchor="middle">docmirror</text>
   <rect x="335" y="157" width="76" height="26" rx="13" class="ext"/>
@@ -79,7 +79,7 @@
 
   <!-- cpu -->
   <text x="28" y="222" class="mh">cpu</text>
-  <text x="28" y="242" class="s">ingen GPU: --no-vlm, --no-svg</text>
+  <text x="28" y="242" class="s">no GPU: --no-vlm, --no-svg</text>
   <rect x="244" y="213" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="231" class="ce" text-anchor="middle">-cpu</text>
   <rect x="335" y="213" width="76" height="26" rx="13" class="ext"/>
@@ -87,7 +87,7 @@
 
   <!-- mock -->
   <text x="28" y="278" class="mh">mock</text>
-  <text x="28" y="298" class="s">mockar i stället för GPU</text>
+  <text x="28" y="298" class="s">mocks instead of GPU</text>
   <rect x="244" y="269" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="287" class="ce" text-anchor="middle">-mock</text>
   <rect x="335" y="269" width="76" height="26" rx="13" class="ext"/>
@@ -99,7 +99,7 @@
 
   <!-- docling-py -->
   <text x="28" y="334" class="mh">docling-py</text>
-  <text x="28" y="354" class="s">Python-docling-serve, CPU</text>
+  <text x="28" y="354" class="s">Python docling-serve, CPU</text>
   <rect x="244" y="325" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="343" class="ce" text-anchor="middle">-py</text>
   <rect x="426" y="325" width="76" height="26" rx="13" class="ext"/>
@@ -107,7 +107,7 @@
 
   <!-- cpu-vlm -->
   <text x="28" y="390" class="mh">cpu-vlm</text>
-  <text x="28" y="410" class="s">Granite på CPU, ingen SVG</text>
+  <text x="28" y="410" class="s">Granite on CPU, no SVG</text>
   <rect x="244" y="381" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="399" class="ce" text-anchor="middle">-cpu-vlm</text>
   <rect x="335" y="381" width="76" height="26" rx="13" class="ext"/>
@@ -117,7 +117,7 @@
 
   <!-- cpu-vlm-vllm -->
   <text x="28" y="446" class="mh">cpu-vlm-vllm</text>
-  <text x="28" y="466" class="s">Granite i vLLM för CPU</text>
+  <text x="28" y="466" class="s">Granite in vLLM for CPU</text>
   <rect x="244" y="437" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="455" class="ce" text-anchor="middle">-cpu-vlm</text>
   <rect x="335" y="437" width="76" height="26" rx="13" class="ext"/>
@@ -127,7 +127,7 @@
 
   <!-- cpu-svg -->
   <text x="28" y="502" class="mh">cpu-svg</text>
-  <text x="28" y="522" class="s">SVG på CPU (ensam: VLM av)</text>
+  <text x="28" y="522" class="s">SVG on CPU (alone: VLM off)</text>
   <rect x="244" y="493" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="511" class="ce" text-anchor="middle">-cpu-svg</text>
   <rect x="335" y="493" width="76" height="26" rx="13" class="ext"/>
@@ -137,16 +137,16 @@
 
   <!-- remote -->
   <text x="28" y="558" class="mh">remote</text>
-  <text x="28" y="578" class="s">modeller på annan maskin</text>
+  <text x="28" y="578" class="s">models on another machine</text>
   <rect x="244" y="549" width="76" height="26" rx="13" class="own"/>
   <text x="282" y="567" class="ce" text-anchor="middle">-remote</text>
   <rect x="335" y="549" width="76" height="26" rx="13" class="ext"/>
   <text x="373" y="567" class="ce" text-anchor="middle">-remote</text>
-  <text x="517" y="567" class="s">modellerna: REMOTE_VLM_URL, REMOTE_SVG_URL (nätverket remote)</text>
+  <text x="517" y="567" class="s">models: REMOTE_VLM_URL, REMOTE_SVG_URL (network remote)</text>
 
   <!-- fetch-models -->
   <text x="28" y="614" class="mh">fetch-models</text>
-  <text x="28" y="634" class="s">en gång, nätverket egress</text>
+  <text x="28" y="634" class="s">one-off, network egress</text>
   <rect x="881" y="605" width="76" height="26" rx="13" class="ext"/>
   <text x="919" y="623" class="ce" text-anchor="middle">✓</text>
 
@@ -155,15 +155,15 @@
   <text x="28" y="690" class="s">fmt, lint, test, itest, fixtures</text>
   <rect x="335" y="661" width="76" height="26" rx="13" class="ext"/>
   <text x="373" y="679" class="ce" text-anchor="middle">itest</text>
-  <text x="430" y="679" class="s">docling startas bara för integrationstesterna (itest)</text>
+  <text x="430" y="679" class="s">docling starts only for the integration tests (itest)</text>
 
-  <!-- Noter -->
+  <!-- Notes -->
   <rect x="16" y="720" width="948" height="168" rx="10" class="pan"/>
-  <text x="30" y="742" class="hb">Att veta</text>
-  <text x="30" y="764" class="s">• Bara fetch-models (egress) och docmirror-/docling-remote (remote) når ut; övriga ligger på backend (internal: true).</text>
-  <text x="30" y="784" class="s">• Nätverksalias: mock-granite, granite-cpu (cpu), granite-cpu-vllm (vllm-cpu) = granite-vlm; mock-svg, svg-cpu = svg-worker.</text>
-  <text x="30" y="804" class="s">• docling-py och docling-remote nås som docling. Kombinera bara cpu-svg med cpu-vlm eller cpu-vlm-vllm (-e DOCMIRROR_NO_SVG=false); dev med alla.</text>
-  <text x="30" y="824" class="s">• GPU-etiketten gäller granite-vlm och svg-worker i profilen gpu; CPU-tjänsterna (blå, egna avbilder) kräver ingen GPU men väl fetch-models.</text>
-  <text x="30" y="844" class="s">• gpu kräver NVIDIA Container Toolkit och fetch-models. GRANITE_MODEL=500m|2b styr alla Granite-tjänster, docling och docmirror.</text>
-  <text x="30" y="864" class="s">• svg-cpu tar cirka 13 GiB RAM under laddningen; granite-cpu-vllm 7–8 GiB. På 16 GB: inte båda samtidigt.</text>
+  <text x="30" y="742" class="hb">Good to know</text>
+  <text x="30" y="764" class="s">• Only fetch-models (egress) and docmirror-/docling-remote (remote) reach out; the rest sit on backend (internal: true).</text>
+  <text x="30" y="784" class="s">• Network aliases: mock-granite, granite-cpu (cpu), granite-cpu-vllm (vllm-cpu) = granite-vlm; mock-svg, svg-cpu = svg-worker.</text>
+  <text x="30" y="804" class="s">• docling-py and docling-remote are reached as docling. Combine cpu-svg only with cpu-vlm or cpu-vlm-vllm (-e DOCMIRROR_NO_SVG=false); dev with all.</text>
+  <text x="30" y="824" class="s">• The GPU tag applies to granite-vlm and svg-worker in profile gpu; the CPU services (blue, own images) need no GPU but do need fetch-models.</text>
+  <text x="30" y="844" class="s">• gpu requires NVIDIA Container Toolkit and fetch-models. GRANITE_MODEL=500m|2b controls all Granite services, docling and docmirror.</text>
+  <text x="30" y="864" class="s">• svg-cpu takes ~13 GiB RAM while loading; granite-cpu-vllm 7–8 GiB. On 16 GB: not both at once.</text>
 </svg>
