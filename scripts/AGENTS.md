@@ -1,6 +1,6 @@
 # AGENTS.md – scripts/
 
-Syfte: `release-check.sh`, kontrollerna före en release (PRD avsnitt 10). Stegen a–k och flaggorna står i skripthuvudet och i [docs/utveckling/release.md](../docs/utveckling/release.md). Reglerna i [rotens AGENTS.md](../AGENTS.md) gäller också.
+Syfte: `release-check.sh`, kontrollerna före en release (PRD avsnitt 10), som körs på GitHub av `.github/workflows/release-check.yml`, och `release-gate.sh`, som avgör om en commit har en grön körning där (beslut 0124). Stegen a–k och flaggorna står i skripthuvudet och i [docs/utveckling/release.md](../docs/utveckling/release.md). Reglerna i [rotens AGENTS.md](../AGENTS.md) gäller också.
 
 ## Regler
 
@@ -18,6 +18,7 @@ Syfte: `release-check.sh`, kontrollerna före en release (PRD avsnitt 10). Stege
 | Varför skriptet ser ut som det gör | [0084](../docs/beslut/0084-release-check-skript.md), [0086](../docs/beslut/0086-gpu-detektering.md), [0085](../docs/beslut/0085-runtime-utan-skal.md) |
 | Steg i (`--cpu-models`) | [0111](../docs/beslut/0111-release-check-cpu-models.md) |
 | Release-agenten | [0090](../docs/beslut/0090-release-agenten.md) |
+| Kontrollen på GitHub, `release-gate.sh` | [0124](../docs/beslut/0124-release-kontroll-pa-github.md) |
 | Steg k (den fristående stacken), publicering | [0121](../docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md) |
 | Senaste resultat | [docs/resultat.md](../docs/resultat.md) (WP9) |
 

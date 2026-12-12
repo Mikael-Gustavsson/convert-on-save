@@ -8,6 +8,15 @@ versioned separately with `schema` in the `_meta` record.
 
 ## [Unreleased]
 
+### Changed
+
+- **The release check runs on GitHub** (decision 0124): the workflow `release-check.yml`
+  runs `scripts/release-check.sh --watch` on every push to `main` that changes more than
+  documentation. `scripts/release-gate.sh` passes a commit when such a run is green for
+  it, or for an earlier commit that differs only in documentation; the release agent and
+  the release workflow both require it. The release agent no longer runs the check
+  locally.
+
 ## [0.1.2] - 2026-12-12
 
 GPU as a standard way to run, an example skill for searching the mirror, and the user

@@ -2,7 +2,16 @@
 
 Purpose: how a release is checked and made. The script's details are in [scripts/AGENTS.md](../../scripts/AGENTS.md).
 
-Release check (PRD section 10; the release agent `.claude/agents/release.md` runs it before the tag and the GitHub release):
+Release check (PRD section 10). It runs **on GitHub** ([decision 0124](../beslut/0124-release-kontroll-pa-github.md)): the workflow `.github/workflows/release-check.yml` runs `scripts/release-check.sh --watch` on every push to `main` that changes more than documentation, and on demand. The summary is in the run's job summary and in the artifact `release-check` (summary and logs per step).
+
+```sh
+gh workflow run release-check.yml [-f ref=<branch or sha>]     # on demand
+scripts/release-gate.sh [<commit>]    # is there a green run for the commit, or for one that differs only in documentation?
+```
+
+A release is allowed only when `scripts/release-gate.sh` passes for the tag's commit. The release agent checks it before tagging, and the release workflow checks it again before it publishes anything. Documentation means the same paths that the workflow ignores: `docs/`, `examples/`, `*.md` and `.github/ISSUE_TEMPLATE/`.
+
+The same script runs locally, for example before pushing, and for the steps that need hardware GitHub does not have (g, h, i):
 
 ```sh
 scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
