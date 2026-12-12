@@ -16,7 +16,8 @@
 #   f  e2e-mock     MOCK_SVG=ok: evaluate --fail-under 0.9 och vektorassets;
 #                   MOCK_SVG=broken: convert, invarianter, dokumenten partial
 #   g  svg-worker   (--with-svg-worker) bygg docker/svg-worker.Dockerfile (cirka 35 GB)
-#   h  gpu          (--gpu) #[ignore]-testerna gpu_live_granite och gpu_live_svg;
+#   h  gpu          (--gpu) #[ignore]-testerna gpu_live_granite, gpu_live_svg och
+#                   gpu_live_sleep (tjänsterna startas med MODEL_GATE=vllm-sleep);
 #                   utan NVIDIA-GPU: "skipped (no GPU)"
 #   i  cpu-models   (--cpu-models) profilen cpu-vlm med riktig Granite 500M på CPU
 #                   (granite-cpu): pytest-steget och avbilden, evaluate på korpusen där
@@ -441,13 +442,16 @@ has_gpu() {
 step_gpu() {
     docker volume inspect docmirror_models >/dev/null 2>&1 \
         || { err "volume docmirror_models missing: run 'docker compose --profile fetch-models run --rm fetch-models' first"; return 1; }
+    # gpu_live_sleep (WP11.2) kräver sömnläget; de andra testerna går med det påslaget.
+    MODEL_GATE=vllm-sleep
+    export MODEL_GATE
     dc --profile gpu up -d --wait docling granite-vlm svg-worker \
         || { err "gpu services did not become healthy"; return 1; }
     dc --profile dev run --rm -T --no-deps -e DOCLING_URL=http://docling:5001 \
         -e VLM_URL=http://granite-vlm:8000/v1 -e SVG_URL=http://svg-worker:8000/v1 itest \
         cargo test --locked --test vlm_live --test svg_live -- --ignored gpu_live --nocapture \
         || { err "GPU live tests failed"; return 1; }
-    note "gpu_live_granite + gpu_live_svg"
+    note "gpu_live_granite + gpu_live_svg + gpu_live_sleep"
 }
 
 # Granite Docling V2 500M på CPU (profilen cpu-vlm, WP10). Frågorna om VLM-dokumentet
@@ -582,13 +586,13 @@ else
     skip_step g "svg-worker image build" "skipped" "not requested (--with-svg-worker)"
 fi
 if [ "$want_gpu" -eq 0 ]; then
-    skip_step h "GPU live tests (gpu_live_granite, gpu_live_svg)" "skipped" "not requested (--gpu)"
+    skip_step h "GPU live tests (gpu_live_granite, gpu_live_svg, gpu_live_sleep)" "skipped" "not requested (--gpu)"
 elif [ -n "$failed_step" ]; then
-    record h "GPU live tests (gpu_live_granite, gpu_live_svg)" "not run" "-"
+    record h "GPU live tests (gpu_live_granite, gpu_live_svg, gpu_live_sleep)" "not run" "-"
 elif has_gpu; then
-    run_step h "GPU live tests (gpu_live_granite, gpu_live_svg)" step_gpu
+    run_step h "GPU live tests (gpu_live_granite, gpu_live_svg, gpu_live_sleep)" step_gpu
 else
-    skip_step h "GPU live tests (gpu_live_granite, gpu_live_svg)" "skipped (no GPU)" "no NVIDIA runtime/GPU found"
+    skip_step h "GPU live tests (gpu_live_granite, gpu_live_svg, gpu_live_sleep)" "skipped (no GPU)" "no NVIDIA runtime/GPU found"
 fi
 if [ "$want_cpu_models" -eq 1 ]; then
     run_step i "e2e cpu-vlm: Granite 500M on CPU, page markers" step_cpu_models

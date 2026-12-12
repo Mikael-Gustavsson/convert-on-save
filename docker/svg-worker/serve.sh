@@ -11,6 +11,14 @@ set -eu
 : "${SVG_GPU_MEMORY_UTILIZATION:=0.55}"
 : "${SVG_PORT:=8000}"
 echo "svg-worker: ${SVG_MODEL_REPO}@${SVG_MODEL_REVISION} as ${SVG_SERVED_MODEL_NAME}, gpu-memory-utilization ${SVG_GPU_MEMORY_UTILIZATION}" >&2
+# WP11.2: sömnläget (POST /sleep, /wake_up, GET /is_sleeping) bara med
+# MODEL_GATE=vllm-sleep. VLLM_SERVER_DEV_MODE=1 registrerar de vägarna (och
+# utvecklar-API:t) på det interna nätet backend (docs/beslut/0120-modellgrind-vllm-somn.md).
+if [ "${MODEL_GATE:-none}" = vllm-sleep ]; then
+  export VLLM_SERVER_DEV_MODE=1
+  set -- "$@" --enable-sleep-mode
+  echo "svg-worker: sleep mode enabled (MODEL_GATE=vllm-sleep)" >&2
+fi
 exec vllm serve "${SVG_MODEL_REPO}" \
   --revision "${SVG_MODEL_REVISION}" \
   --served-model-name "${SVG_SERVED_MODEL_NAME}" \

@@ -33,7 +33,7 @@ docker build -f docker/svg-worker.Dockerfile -t docmirror-svg-worker:local docke
 docker compose --profile gpu build svg-worker
 ```
 
-`mock-openai` styrs med `MOCK_MODE=granite|svg`, `MOCK_SERVED_MODEL`, `MOCK_SVG=ok|broken|huge|first-broken-then-ok` (i compose `MOCK_SVG` från `.env`), `MOCK_HUGE_BYTES` och `MOCK_DOCLANG_FILE` (eget DocLang-svar). Kombinera inte `mock` med `gpu`.
+`mock-openai` styrs med `MOCK_MODE=granite|svg`, `MOCK_SERVED_MODEL`, `MOCK_SVG=ok|broken|huge|first-broken-then-ok` (i compose `MOCK_SVG` från `.env`), `MOCK_HUGE_BYTES`, `MOCK_DOCLANG_FILE` (eget DocLang-svar), `MOCK_WAKE_DELAY_MS` och `MOCK_START_ASLEEP` (sömnläget, WP11.2). Kombinera inte `mock` med `gpu`.
 
 GPU-beroende integrationstester är `#[ignore]` och körs uttryckligen på en GPU-maskin. `gpu_live_granite` (riktig `granite-vlm`, skannad PDF via VLM):
 
@@ -42,6 +42,15 @@ docker compose --profile gpu up -d docling granite-vlm
 docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
   -e VLM_URL=http://granite-vlm:8000/v1 -e DOCMIRROR_VLM_MODEL=500m itest \
   cargo test --locked --test vlm_live -- --ignored gpu_live_granite --nocapture
+```
+
+`gpu_live_sleep` (WP11.2: söva och väcka `granite-vlm` och `svg-worker`, `/v1/models` under sömn, en konvertering som väcker en sövd `granite-vlm`):
+
+```sh
+MODEL_GATE=vllm-sleep docker compose --profile gpu up -d --wait docling granite-vlm svg-worker
+docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+  -e VLM_URL=http://granite-vlm:8000/v1 -e SVG_URL=http://svg-worker:8000/v1 itest \
+  cargo test --locked --test vlm_live -- --ignored gpu_live_sleep --nocapture
 ```
 
 `cpu_live_granite` (riktig Granite 500M på CPU, profilen `cpu-vlm`):

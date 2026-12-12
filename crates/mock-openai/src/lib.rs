@@ -9,6 +9,9 @@
 //! | `POST /v1/chat/completions` | Assistentsvar, utan eller med `stream: true` (SSE, `data: …` + `data: [DONE]`) |
 //! | `GET /health` | 200 utan innehåll (som vLLM) |
 //! | `GET /healthz` | `{"status":"ok"}` |
+//! | `POST /sleep?level=N&mode=M` | 200; servern sover (som vLLM med `--enable-sleep-mode` och `VLLM_SERVER_DEV_MODE=1`) |
+//! | `POST /wake_up` | 200 efter `wake_delay_ms`; servern är vaken |
+//! | `GET /is_sleeping` | `{"is_sleeping":true\|false}` |
 //!
 //! **Lägen** ([`Mode`]): `granite` svarar med ett DocLang-dokument i samma format som
 //! riktig Granite Docling V2 500M (`<heading>`, `<text>`, fyra `<location value="N"/>`
@@ -17,6 +20,11 @@
 //! `VLM-MOCK`, så att det syns att VLM-vägen användes; `svg` svarar med en
 //! `<svg>…</svg>` enligt [`SvgBehavior`]. Ett anrop med ett annat `model` än det
 //! serverade ger 404 som i vLLM.
+//!
+//! **Sömn (WP11.2):** under sömn svarar `POST /v1/chat/completions` 503, så att ett test
+//! märker ett anrop som `docmirror` inte väckt tjänsten för (riktig vLLM köar anropet
+//! tills den väcks, vilket i praktiken ger en tidsgräns). `/v1/models` och `/health`
+//! svarar som vanligt. Sömn- och väckningsanropen sparas med [`serve_with_events`].
 //!
 //! **Loggning:** varje anrop till `/v1/*` (utom hälsokontroller) skrivs som en
 //! JSON-rad till stdout med `model`, `prompt`, `temperature`, `top_p`, `top_k`,
@@ -31,8 +39,9 @@
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -93,6 +102,10 @@ pub struct MockConfig {
     pub doclang: String,
     /// Minsta storlek (byte) på SVG:n i läget `huge`.
     pub huge_bytes: usize,
+    /// Hur länge `POST /wake_up` tar (millisekunder).
+    pub wake_delay_ms: u64,
+    /// Servern sover från start.
+    pub start_asleep: bool,
 }
 
 impl MockConfig {
@@ -107,13 +120,16 @@ impl MockConfig {
             svg: SvgBehavior::Ok,
             doclang: DEFAULT_DOCLANG.to_owned(),
             huge_bytes: 2 * 1024 * 1024,
+            wake_delay_ms: 0,
+            start_asleep: false,
         }
     }
 
     /// Inställningar från miljövariabler (`get` slår upp en variabel):
     /// `MOCK_MODE=granite|svg` (standard `granite`), `MOCK_SERVED_MODEL`,
     /// `MOCK_SVG=ok|broken|huge|first-broken-then-ok`, `MOCK_HUGE_BYTES`,
-    /// `MOCK_DOCLANG_FILE` (fil med DocLang-svaret; läses av anroparen via `read`).
+    /// `MOCK_DOCLANG_FILE` (fil med DocLang-svaret; läses av anroparen via `read`),
+    /// `MOCK_WAKE_DELAY_MS` (väckningstid, standard 0) och `MOCK_START_ASLEEP=true`.
     pub fn from_env(
         get: impl Fn(&str) -> Option<String>,
         read: impl Fn(&str) -> io::Result<String>,
@@ -146,12 +162,30 @@ impl MockConfig {
         if let Some(path) = get("MOCK_DOCLANG_FILE").filter(|p| !p.is_empty()) {
             c.doclang = read(&path).map_err(|e| format!("cannot read {path}: {e}"))?;
         }
+        if let Some(n) = get("MOCK_WAKE_DELAY_MS").filter(|n| !n.is_empty()) {
+            c.wake_delay_ms = n
+                .parse()
+                .map_err(|e| format!("MOCK_WAKE_DELAY_MS must be a number: {e}"))?;
+        }
+        c.start_asleep = match get("MOCK_START_ASLEEP").as_deref().unwrap_or("false") {
+            "true" | "1" => true,
+            "false" | "0" | "" => false,
+            other => {
+                return Err(format!(
+                    "MOCK_START_ASLEEP must be true or false, got {other:?}"
+                ));
+            }
+        };
         Ok(c)
     }
 }
 
 /// Kroppen (JSON) för varje `POST /v1/chat/completions`, i ankomstordning.
 pub type Recorded = Arc<Mutex<Vec<Value>>>;
+
+/// Händelser i ankomstordning: `sleep level=N mode=M`, `wake_up`, `chat`, och
+/// `chat_while_asleep` för ett chat-anrop under sömn.
+pub type Events = Arc<Mutex<Vec<String>>>;
 
 /// Tillstånd som delas mellan anslutningarna.
 #[derive(Debug)]
@@ -160,6 +194,17 @@ struct State {
     seen_images: Mutex<HashSet<u64>>,
     counter: AtomicU64,
     recorded: Recorded,
+    sleeping: AtomicBool,
+    events: Events,
+}
+
+impl State {
+    fn event(&self, e: impl Into<String>) {
+        self.events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(e.into());
+    }
 }
 
 /// Kör servern på `listener` tills processen avslutas.
@@ -173,11 +218,23 @@ pub async fn serve_recorded(
     config: MockConfig,
     recorded: Recorded,
 ) -> io::Result<()> {
+    serve_with_events(listener, config, recorded, Events::default()).await
+}
+
+/// Som [`serve_recorded`], men sömn, väckning och chat-anrop sparas dessutom i `events`.
+pub async fn serve_with_events(
+    listener: TcpListener,
+    config: MockConfig,
+    recorded: Recorded,
+    events: Events,
+) -> io::Result<()> {
     let state = Arc::new(State {
+        sleeping: AtomicBool::new(config.start_asleep),
         config,
         seen_images: Mutex::new(HashSet::new()),
         counter: AtomicU64::new(0),
         recorded,
+        events,
     });
     loop {
         let (stream, _) = listener.accept().await?;
@@ -332,6 +389,27 @@ async fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             respond_json(&mut wr, 200, &models_body(&state.config)).await
         }
         ("POST", "/v1/chat/completions") => chat(&mut wr, state, &req.body).await,
+        ("POST", "/sleep") => {
+            let level = query_param(&req.path, "level").unwrap_or("1").to_owned();
+            let mode = query_param(&req.path, "mode").unwrap_or("abort").to_owned();
+            log(&json!({"event": "sleep", "level": level, "mode": mode}));
+            state.event(format!("sleep level={level} mode={mode}"));
+            state.sleeping.store(true, Ordering::SeqCst);
+            respond(&mut wr, 200, "text/plain", b"").await
+        }
+        ("POST", "/wake_up") => {
+            if state.config.wake_delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(state.config.wake_delay_ms)).await;
+            }
+            log(&json!({"event": "wake_up"}));
+            state.event("wake_up");
+            state.sleeping.store(false, Ordering::SeqCst);
+            respond(&mut wr, 200, "text/plain", b"").await
+        }
+        ("GET", "/is_sleeping") => {
+            let v = json!({"is_sleeping": state.sleeping.load(Ordering::SeqCst)});
+            respond_json(&mut wr, 200, &v).await
+        }
         _ => {
             log(&json!({"event": "not_found", "method": req.method, "path": path}));
             respond_json(
@@ -348,11 +426,22 @@ async fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
     }
 }
 
+/// Värdet för `name` i anropets query-sträng (utan avkodning).
+fn query_param<'a>(target: &'a str, name: &str) -> Option<&'a str> {
+    let (_, query) = target.split_once('?')?;
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         400 => "Bad Request",
         404 => "Not Found",
+        503 => "Service Unavailable",
         _ => "Error",
     }
 }
@@ -520,6 +609,20 @@ async fn chat<W: AsyncWriteExt + Unpin>(w: &mut W, state: &State, body: &[u8]) -
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(req.clone());
+    if state.sleeping.load(Ordering::SeqCst) {
+        state.event("chat_while_asleep");
+        return respond_json(
+            w,
+            503,
+            &error_body(
+                "the engine is sleeping (POST /wake_up first)",
+                "ServiceUnavailableError",
+                503,
+            ),
+        )
+        .await;
+    }
+    state.event("chat");
     let served = &state.config.served_model;
     if let Some(m) = &model
         && m != served

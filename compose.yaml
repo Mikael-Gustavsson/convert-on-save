@@ -164,6 +164,7 @@ services:
       <<: *docmirror-env
       # --model följer GRANITE_MODEL; en avvikande --model stoppas av modellkontrollen.
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_MODEL_GATE: ${MODEL_GATE:-none}
     depends_on:
       docling:
         condition: service_healthy
@@ -207,6 +208,7 @@ services:
     environment:
       <<: *docmirror-env
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_MODEL_GATE: ${MODEL_GATE:-none}
     depends_on:
       docling:
         condition: service_healthy
@@ -296,6 +298,7 @@ services:
     environment:
       <<: [*docmirror-env, *docmirror-watch-env]
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_MODEL_GATE: ${MODEL_GATE:-none}
     depends_on:
       docling:
         condition: service_healthy
@@ -342,6 +345,7 @@ services:
     environment:
       <<: [*docmirror-env, *docmirror-watch-env]
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_MODEL_GATE: ${MODEL_GATE:-none}
     depends_on:
       docling:
         condition: service_healthy
@@ -482,6 +486,13 @@ services:
             ;;
           *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
         esac
+        # WP11.2: sömnläget (POST /sleep, /wake_up, GET /is_sleeping) bara med
+        # MODEL_GATE=vllm-sleep; VLLM_SERVER_DEV_MODE=1 registrerar de vägarna (och
+        # utvecklar-API:t) på det interna nätet backend (beslut 0120).
+        if [ "$${MODEL_GATE:-none}" = vllm-sleep ]; then
+          export VLLM_SERVER_DEV_MODE=1
+          set -- "$$@" --enable-sleep-mode
+        fi
         repo="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
         echo "granite-vlm: $${repo}@$${revision} $$*"
         exec vllm serve "$${repo}" \
@@ -499,6 +510,7 @@ services:
     environment:
       GRANITE_MODEL: ${GRANITE_MODEL:-500m}
       GRANITE_GPU_MEMORY_UTILIZATION: ${GRANITE_GPU_MEMORY_UTILIZATION:-}
+      MODEL_GATE: ${MODEL_GATE:-none}
       HF_HOME: /models
       HF_HUB_OFFLINE: "1"
     volumes:
@@ -533,6 +545,8 @@ services:
     environment:
       CUDA_VISIBLE_DEVICES: "0"
       SVG_GPU_MEMORY_UTILIZATION: ${SVG_GPU_MEMORY_UTILIZATION:-0.55}
+      # WP11.2: vllm-sleep slår på sömnläget i docker/svg-worker/serve.sh.
+      MODEL_GATE: ${MODEL_GATE:-none}
     volumes:
       - models:/models
     shm_size: 8gb

@@ -5,6 +5,8 @@
 //! - `convert SRC DST`: speglar källträdet till målträdet ([`crate::pipeline`]). Slutkod
 //!   0 utan fel, 2 om någon fil misslyckades, 130 om SIGTERM/SIGINT avbröt körningen
 //!   (efter kontrollpunkt), 1 vid fel som avbröt körningen.
+//!   Med `--sleep-after` söves `granite-vlm` och `svg-worker` efteråt (WP11.2,
+//!   [`crate::clients::gate`]).
 //! - `evaluate SRC DST`: kör `convert` per kombination av backend och modell, mäter och
 //!   skriver en rapport till `<state_dir>/reports/` ([`crate::evaluate`]). Slutkod 0 även
 //!   när frågor missar, 1 vid fatalt fel, 3 under `--fail-under`.
@@ -31,8 +33,9 @@ use thiserror::Error;
 
 use crate::clients::docling::mapper::MapOptions;
 use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
+use crate::clients::gate::{self, ModelGate};
 use crate::config::{
-    Config, ConfigSource, DoclingBackend, EventsMode, Overrides, Secret, VlmModel,
+    Config, ConfigSource, DoclingBackend, EventsMode, GateBackend, Overrides, Secret, VlmModel,
 };
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
 use crate::evaluate::{self, EvaluateOptions};
@@ -48,6 +51,16 @@ use crate::pipeline::{self, RunOptions, Services};
 /// [`SvgProcessor`]: klassificering och, med SVG påslagen, `svg-worker` (vars `preflight`
 /// kontrollerar `svg.model`).
 pub fn default_services(config: &Config) -> anyhow::Result<Services> {
+    services_and_gates(config).map(|(services, _)| services)
+}
+
+/// Som [`default_services`], och dessutom gates för väckning och sömn av modelltjänsterna
+/// (WP11.2; tom om `vlm.gate` och `svg.gate` har backend `none`). Gaterna delas med
+/// konverteraren och bildflödet, så att `convert --sleep-after` kan söva efteråt.
+pub fn services_and_gates(config: &Config) -> anyhow::Result<(Services, Vec<Arc<ModelGate>>)> {
+    let vlm_gate = ModelGate::vlm(config)?;
+    let svg_gate = ModelGate::svg(config)?;
+    let gates: Vec<Arc<ModelGate>> = vlm_gate.iter().chain(svg_gate.iter()).cloned().collect();
     let client = Arc::new(DoclingClient::from_config(config)?);
     let map = MapOptions {
         skip_page_furniture: config.docling.skip_page_furniture,
@@ -57,21 +70,23 @@ pub fn default_services(config: &Config) -> anyhow::Result<Services> {
     let vlm: Arc<dyn Converter> = if config.vlm.enabled {
         Arc::new(
             DoclingConverter::new(client, Route::Vlm, map)
-                .with_vlm_check(VlmCheck::from_config(config)?),
+                .with_vlm_check(VlmCheck::from_config(config)?)
+                .with_gate(vlm_gate),
         )
     } else {
         Arc::new(UnsupportedConverter::with_reason(
             "VLM-vägen är avstängd (--no-vlm)",
         ))
     };
-    Ok(Services {
+    let services = Services {
         converters: ConverterRegistry {
             native,
             vlm,
             unsupported: Arc::new(UnsupportedConverter::new()),
         },
-        images: Arc::new(SvgProcessor::from_config(config)?),
-    })
+        images: Arc::new(SvgProcessor::from_config(config)?.with_gate(svg_gate)),
+    };
+    Ok((services, gates))
 }
 
 /// Fel som hör till CLI-lagret.
@@ -179,6 +194,11 @@ pub struct OverrideArgs {
     #[arg(long, env = "DOCMIRROR_SVG_TIMEOUT_SECS", value_name = "SECS",
           value_parser = clap::value_parser!(u64).range(1..))]
     pub svg_timeout_secs: Option<u64>,
+
+    /// Väckning och sömn av granite-vlm och svg-worker: none (standard) eller vllm-sleep
+    /// (vLLM:s sömnläge, bara GPU; vlm.gate.backend och svg.gate.backend).
+    #[arg(long, value_enum, env = "DOCMIRROR_MODEL_GATE")]
+    pub model_gate: Option<GateBackend>,
 }
 
 /// Miljövariablerna med API-nycklar. De läses bara ur miljön (en flagga syns i `ps`).
@@ -207,6 +227,7 @@ impl OverrideArgs {
             svg_timeout_secs: self.svg_timeout_secs,
             vlm_api_key: env(VLM_API_KEY_ENV).and_then(Secret::new),
             svg_api_key: env(SVG_API_KEY_ENV).and_then(Secret::new),
+            model_gate: self.model_gate,
         }
     }
 }
@@ -242,6 +263,11 @@ pub struct ConvertArgs {
     /// avbryta (en state-volym per DST; se README).
     #[arg(long)]
     pub discard_journal: bool,
+
+    /// Söv granite-vlm och svg-worker när körningen är klar (kräver --model-gate
+    /// vllm-sleep eller backend i [vlm.gate]/[svg.gate]).
+    #[arg(long)]
+    pub sleep_after: bool,
 
     /// Överstyrningar av konfigurationen.
     #[command(flatten)]
@@ -540,7 +566,25 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 discard_journal: args.discard_journal,
                 ..RunOptions::default()
             };
-            let summary = pipeline::run_blocking(&opts, &config, &default_services(&config)?)?;
+            let (services, gates) = services_and_gates(&config)?;
+            if args.sleep_after && gates.is_empty() {
+                tracing::warn!(
+                    "--sleep-after has no effect: no model gate is active (use --model-gate vllm-sleep)"
+                );
+            }
+            let summary = if args.sleep_after && !gates.is_empty() && !args.dry_run {
+                let rt = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(config.workers.clamp(1, 64))
+                    .enable_all()
+                    .build()?;
+                rt.block_on(async {
+                    let summary = pipeline::run(&opts, &config, &services).await;
+                    gate::sleep_all(&gates).await;
+                    summary
+                })?
+            } else {
+                pipeline::run_blocking(&opts, &config, &services)?
+            };
             match log_format {
                 LogFormat::Json => println!("{}", serde_json::json!({ "summary": summary })),
                 LogFormat::Text => print!("{}", summary.to_human()),
@@ -947,5 +991,27 @@ mod tests {
     #[test]
     fn missing_subcommand_is_an_error() {
         assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn wp11_sleep_after_and_model_gate() {
+        let cli = parse(&[
+            "convert",
+            "/src",
+            "/dst",
+            "--sleep-after",
+            "--model-gate",
+            "vllm-sleep",
+        ])
+        .unwrap();
+        let Command::Convert(a) = cli.command else {
+            panic!("expected convert");
+        };
+        assert!(a.sleep_after);
+        assert_eq!(
+            a.overrides.to_overrides_with(|_| None).model_gate,
+            Some(GateBackend::VllmSleep)
+        );
+        assert!(parse(&["convert", "/src", "/dst", "--model-gate", "svcctl"]).is_err());
     }
 }

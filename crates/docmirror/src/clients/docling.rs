@@ -54,6 +54,7 @@ use thiserror::Error;
 
 use self::mapper::MapOptions;
 use self::schema::{ConvertDocumentResponse, DoclingDocument, ErrorBody};
+use crate::clients::gate::ModelGate;
 use crate::clients::http::{BodyError, HttpError, HttpService, read_body_limited};
 use crate::clients::openai::{self, ModelCheckError};
 use crate::config::{Config, DoclingBackend, VlmModel};
@@ -494,6 +495,7 @@ pub struct DoclingConverter {
     name: String,
     map: MapOptions,
     vlm_check: Option<VlmCheck>,
+    gate: Option<Arc<ModelGate>>,
 }
 
 impl DoclingConverter {
@@ -510,12 +512,20 @@ impl DoclingConverter {
             name,
             map,
             vlm_check: None,
+            gate: None,
         }
     }
 
     /// Lägger till kontrollen av `granite-vlm` i [`Converter::preflight`] (VLM-vägen).
     pub fn with_vlm_check(mut self, check: VlmCheck) -> Self {
         self.vlm_check = Some(check);
+        self
+    }
+
+    /// Väcker `granite-vlm` före varje anrop på VLM-vägen och håller den vaken under
+    /// anropet ([`ModelGate`], WP11.2).
+    pub fn with_gate(mut self, gate: Option<Arc<ModelGate>>) -> Self {
+        self.gate = gate;
         self
     }
 
@@ -875,6 +885,13 @@ impl Converter for DoclingConverter {
         opts: &'a ConvertOptions,
     ) -> BoxFuture<'a, Result<ConvertedDocument, ConvertError>> {
         Box::pin(async move {
+            // Docling anropar granite-vlm direkt: den hålls vaken under hela anropet.
+            let _awake = match (&self.gate, opts.route) {
+                (Some(gate), Route::Vlm) => Some(gate.ensure_ready().await.map_err(|e| {
+                    ConvertError::Unavailable(format!("granite-vlm kunde inte väckas: {e}"))
+                })?),
+                _ => None,
+            };
             let path = file.abs_path.clone();
             let bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
                 .await

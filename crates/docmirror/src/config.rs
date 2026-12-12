@@ -70,6 +70,41 @@ pub enum DoclingBackend {
     Py,
 }
 
+/// Hur `docmirror` väcker och söver en modelltjänst (WP11.2, [`crate::clients::gate`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum GateBackend {
+    /// Tjänsten är alltid vaken (standard).
+    #[default]
+    None,
+    /// vLLM:s sömnläge: `POST /wake_up` före arbete, `POST /sleep?level=1&mode=wait`
+    /// efter `idle_secs` utan anrop. Kräver `--enable-sleep-mode` och
+    /// `VLLM_SERVER_DEV_MODE=1` i tjänsten (bara GPU).
+    VllmSleep,
+}
+
+/// Väckning och sömn för en modelltjänst (`[vlm.gate]`, `[svg.gate]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GateConfig {
+    /// `none` eller `vllm-sleep`.
+    pub backend: GateBackend,
+    /// Sekunder utan anrop innan tjänsten söves (0 = söv aldrig under körningen).
+    pub idle_secs: u64,
+    /// Längsta väntan på att tjänsten vaknar (s).
+    pub wake_timeout_secs: u64,
+}
+
+impl Default for GateConfig {
+    fn default() -> Self {
+        Self {
+            backend: GateBackend::None,
+            idle_secs: 600,
+            wake_timeout_secs: 120,
+        }
+    }
+}
+
 /// En hemlighet (API-nyckel, WP10). Visas aldrig: `Debug` ger `Secret(***)` och
 /// serialisering ger `"***"`, så att `tracing::debug!(?config)` och liknande aldrig
 /// skriver ut nyckeln.
@@ -419,6 +454,8 @@ pub struct VlmConfig {
     /// Färre icke-blanka tecken per sida i textlagret (OCR-text räknas inte) än så här
     /// räknas som skannat (omroutning till VLM).
     pub min_chars_per_page: usize,
+    /// Väckning och sömn av `granite-vlm` (WP11.2).
+    pub gate: GateConfig,
 }
 
 impl Default for VlmConfig {
@@ -434,6 +471,7 @@ impl Default for VlmConfig {
             timeout_secs: 600,
             max_concurrency: 4,
             min_chars_per_page: 50,
+            gate: GateConfig::default(),
         }
     }
 }
@@ -467,6 +505,8 @@ pub struct SvgConfig {
     pub timeout_secs: u64,
     /// Högst så här många samtidiga anrop (vLLM körs med `--max-num-seqs 1`).
     pub max_concurrency: usize,
+    /// Väckning och sömn av `svg-worker` (WP11.2).
+    pub gate: GateConfig,
 }
 
 impl Default for SvgConfig {
@@ -484,6 +524,7 @@ impl Default for SvgConfig {
             max_svg_bytes: 1_048_576,
             timeout_secs: 1800,
             max_concurrency: 1,
+            gate: GateConfig::default(),
         }
     }
 }
@@ -616,6 +657,9 @@ pub struct Overrides {
     pub vlm_api_key: Option<Secret>,
     /// `DOCMIRROR_SVG_API_KEY` (bara miljön).
     pub svg_api_key: Option<Secret>,
+    /// `--model-gate none|vllm-sleep` / `DOCMIRROR_MODEL_GATE` (WP11.2): backend för
+    /// både `[vlm.gate]` och `[svg.gate]`.
+    pub model_gate: Option<GateBackend>,
 }
 
 impl Config {
@@ -699,6 +743,10 @@ impl Config {
         }
         if let Some(key) = &overrides.svg_api_key {
             self.svg.api_key = Some(key.clone());
+        }
+        if let Some(backend) = overrides.model_gate {
+            self.vlm.gate.backend = backend;
+            self.svg.gate.backend = backend;
         }
     }
 
@@ -843,6 +891,14 @@ impl Config {
         positive("svg.max_svg_bytes", self.svg.max_svg_bytes)?;
         positive("svg.timeout_secs", self.svg.timeout_secs)?;
         positive("svg.max_concurrency", self.svg.max_concurrency as u64)?;
+        positive(
+            "vlm.gate.wake_timeout_secs",
+            self.vlm.gate.wake_timeout_secs,
+        )?;
+        positive(
+            "svg.gate.wake_timeout_secs",
+            self.svg.gate.wake_timeout_secs,
+        )?;
 
         positive("watch.poll_interval_secs", self.watch.poll_interval_secs)?;
         positive("watch.event_debounce_ms", self.watch.event_debounce_ms)?;
@@ -958,6 +1014,7 @@ mod tests {
             svg_timeout_secs: Some(7200),
             vlm_api_key: Secret::new("vlm-key"),
             svg_api_key: Secret::new("svg-key"),
+            model_gate: None,
         });
         assert_eq!(c.vlm.url, "https://vlm.example/v1");
         assert_eq!(c.svg.url, "https://svg.example/v1");
@@ -1090,5 +1147,29 @@ mod tests {
         assert!(VlmModel::M500.repo_id().contains("granite-docling-v2"));
         assert_eq!(VlmModel::M500.revision().len(), 40);
         assert_eq!(VlmModel::B2.revision().len(), 40);
+    }
+
+    #[test]
+    fn wp11_gate_config_and_override() {
+        let c = parse("[vlm.gate]\nbackend = \"vllm-sleep\"\nidle_secs = 30\n").unwrap();
+        assert_eq!(c.vlm.gate.backend, GateBackend::VllmSleep);
+        assert_eq!(c.vlm.gate.idle_secs, 30);
+        assert_eq!(c.vlm.gate.wake_timeout_secs, 120);
+        assert_eq!(c.svg.gate.backend, GateBackend::None);
+        assert!(parse("[svg.gate]\nbackend = \"svcctl\"\n").is_err());
+        assert!(
+            parse("[svg.gate]\nwake_timeout_secs = 0\n")
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+
+        let mut c = Config::default();
+        c.apply_overrides(&Overrides {
+            model_gate: Some(GateBackend::VllmSleep),
+            ..Overrides::default()
+        });
+        assert_eq!(c.vlm.gate.backend, GateBackend::VllmSleep);
+        assert_eq!(c.svg.gate.backend, GateBackend::VllmSleep);
     }
 }

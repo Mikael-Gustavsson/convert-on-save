@@ -34,7 +34,10 @@ use std::path::{Path, PathBuf};
 
 use common::fixtures;
 use docmirror::cli::default_services;
-use docmirror::config::{Config, VlmModel};
+use docmirror::clients::gate::ModelGate;
+use docmirror::clients::http::HttpService;
+use docmirror::clients::openai;
+use docmirror::config::{Config, GateBackend, VlmModel};
 use docmirror::invariants;
 use docmirror::pipeline::{self, RunOptions, Summary};
 
@@ -157,6 +160,71 @@ fn vlm_mock_live() {
 #[ignore = "requires an NVIDIA GPU: docling + granite-vlm (profile gpu)"]
 fn gpu_live_granite() {
     real_granite();
+}
+
+/// WP11.2: vLLM:s sömnläge på GPU. Tjänsterna startas med sömnläget påslaget:
+///
+/// ```sh
+/// MODEL_GATE=vllm-sleep docker compose --profile gpu up -d docling granite-vlm svg-worker
+/// docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:5001 \
+///   -e VLM_URL=http://granite-vlm:8000/v1 -e SVG_URL=http://svg-worker:8000/v1 itest \
+///   cargo test --locked --test vlm_live -- --ignored gpu_live_sleep --nocapture
+/// ```
+///
+/// Kontrollerar för båda tjänsterna att de går att söva och väcka, att `/v1/models`
+/// svarar under sömn (modellkontrollen före körningen förutsätter det) och hur lång
+/// väckningen är, och sedan att en konvertering väcker en sövd `granite-vlm`.
+#[test]
+#[ignore = "requires an NVIDIA GPU: docling + granite-vlm + svg-worker with MODEL_GATE=vllm-sleep"]
+fn gpu_live_sleep() {
+    let env = scanned_env();
+    let mut cfg = config(&env.state, model_from_env());
+    cfg.svg.enabled = true;
+    cfg.svg.url = env_or("SVG_URL", "http://svg-worker:8000/v1");
+    for gate in [&mut cfg.vlm.gate, &mut cfg.svg.gate] {
+        gate.backend = GateBackend::VllmSleep;
+        gate.idle_secs = 0;
+        gate.wake_timeout_secs = 300;
+    }
+    let vlm = ModelGate::vlm(&cfg).unwrap().unwrap();
+    let svg = ModelGate::svg(&cfg).unwrap().unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (gate, url) in [(&vlm, cfg.vlm.url.clone()), (&svg, cfg.svg.url.clone())] {
+        rt.block_on(async {
+            assert!(
+                gate.sleep_now().await.unwrap(),
+                "{} did not go to sleep",
+                gate.service()
+            );
+            let http = HttpService::new(
+                gate.service(),
+                &cfg.http,
+                std::time::Duration::from_secs(10),
+                1,
+            )
+            .unwrap();
+            let models = openai::served_models(&http, &url).await.unwrap();
+            eprintln!("{} asleep, serves {models:?}", gate.service());
+            let started = std::time::Instant::now();
+            drop(gate.ensure_ready().await.unwrap());
+            eprintln!("{} woke up in {:?}", gate.service(), started.elapsed());
+        });
+    }
+
+    // En sövd granite-vlm väcks av pipelinen.
+    assert!(rt.block_on(vlm.sleep_now()).unwrap());
+    drop(rt);
+    cfg.svg.enabled = false;
+    let summary = run(&env, &cfg).unwrap();
+    eprintln!("{}", summary.to_human());
+    assert!(summary.failed.is_empty(), "{:?}", summary.failed);
+    let md = fs::read_to_string(env.dst.join("avtal/skannat-avtal.pdf.md")).unwrap();
+    assert!(md.contains("route: \"vlm\""), "{md}");
+    assert!(md.contains("status: \"ok\""), "{md}");
+    assert!(
+        !md.contains("VLM-MOCK"),
+        "mock answered instead of granite-vlm"
+    );
 }
 
 /// Samma kontroll mot Granite på CPU (profilen `cpu-vlm`, WP10):

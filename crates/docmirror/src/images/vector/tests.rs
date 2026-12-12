@@ -535,3 +535,70 @@ async fn review_14_svg_response_over_limit_is_rejected() {
         "{err}"
     );
 }
+
+/// Mock som sover från start, med händelselogg (WP11.2).
+async fn start_asleep(wake_delay_ms: u64) -> (SocketAddr, mock_openai::Events) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut cfg = MockConfig::new(Mode::Svg);
+    cfg.start_asleep = true;
+    cfg.wake_delay_ms = wake_delay_ms;
+    let events = mock_openai::Events::default();
+    tokio::spawn(mock_openai::serve_with_events(
+        listener,
+        cfg,
+        Recorded::default(),
+        events.clone(),
+    ));
+    (addr, events)
+}
+
+fn gated(c: &mut Config, wake_timeout_secs: u64) -> SvgProcessor {
+    c.svg.gate.backend = crate::config::GateBackend::VllmSleep;
+    c.svg.gate.idle_secs = 0;
+    c.svg.gate.wake_timeout_secs = wake_timeout_secs;
+    let gate = ModelGate::svg(c).unwrap();
+    assert!(gate.is_some());
+    processor(c).with_gate(gate)
+}
+
+#[tokio::test]
+async fn wp11_sleeping_svg_worker_is_woken_before_the_call() {
+    let (addr, events) = start_asleep(20).await;
+    let mut c = config(addr);
+    let p = gated(&mut c, 5);
+    let dir = tempfile::tempdir().unwrap();
+    let lookup = Lookup::default();
+    let out = p
+        .process(&diagram(), &ctx(dir.path(), &lookup))
+        .await
+        .unwrap();
+    assert_eq!(out.vector_failed, None);
+    assert_eq!(out.asset.unwrap().mode, AssetMode::Vector);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["wake_up".to_owned(), "chat".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn wp11_wake_timeout_keeps_raster_and_needs_retry() {
+    let (addr, events) = start_asleep(3000).await;
+    let mut c = config(addr);
+    let p = gated(&mut c, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let lookup = Lookup::default();
+    let out = p
+        .process(&diagram(), &ctx(dir.path(), &lookup))
+        .await
+        .unwrap();
+    assert!(out.needs_retry, "a service that did not wake is retried");
+    let a = out.asset.unwrap();
+    assert_eq!(a.mode, AssetMode::Raster);
+    assert_eq!(a.status, AssetStatus::VectorFailed);
+    assert_eq!(a.svg_params, None, "not remembered as a model failure");
+    assert!(
+        !events.lock().unwrap().iter().any(|e| e.starts_with("chat")),
+        "no call to a sleeping service"
+    );
+}

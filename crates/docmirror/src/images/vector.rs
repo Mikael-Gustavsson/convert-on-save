@@ -42,6 +42,7 @@ use super::{
     AssetLookup, ImageContext, ImageError, ImageProcessor, ImageStatus, ProcessedImage, RasterMeta,
     RasterProcessor, probe,
 };
+use crate::clients::gate::ModelGate;
 use crate::clients::svg::{PROMPT, SvgClient, SvgClientError};
 use crate::config::{ClassificationConfig, Config, SvgConfig};
 use crate::converters::BoxFuture;
@@ -85,6 +86,7 @@ pub struct SvgProcessor {
     params: String,
     raster: RasterProcessor,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    gate: Option<Arc<ModelGate>>,
 }
 
 impl std::fmt::Debug for SvgProcessor {
@@ -116,7 +118,15 @@ impl SvgProcessor {
             params: svg_params(&config.svg),
             raster: RasterProcessor,
             locks: Mutex::new(HashMap::new()),
+            gate: None,
         }
+    }
+
+    /// Väcker `svg-worker` före varje vektorisering och håller den vaken under anropet
+    /// ([`ModelGate`], WP11.2).
+    pub fn with_gate(mut self, gate: Option<Arc<ModelGate>>) -> Self {
+        self.gate = gate;
+        self
     }
 
     /// `svg_params` för den här konfigurationen.
@@ -268,7 +278,15 @@ impl SvgProcessor {
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
         let result = match &prepared {
-            Ok(p) => self.generate(client, p).await,
+            Ok(p) => match &self.gate {
+                Some(gate) => match gate.ensure_ready().await {
+                    Ok(_awake) => self.generate(client, p).await,
+                    Err(e) => Err(Failure::Transport(format!(
+                        "svg-worker kunde inte väckas: {e}"
+                    ))),
+                },
+                None => self.generate(client, p).await,
+            },
             Err(e) => Err(Failure::Invalid(format!(
                 "bilden kunde inte förbehandlas: {e}"
             ))),

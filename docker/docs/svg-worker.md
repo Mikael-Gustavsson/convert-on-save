@@ -14,3 +14,5 @@ docker compose --profile gpu build svg-worker
 ```
 
 Alla detaljer (miljö, flaggor, verifierade versioner): [0072](../../docs/beslut/0072-svg-worker-avbilden.md). Öppna frågor: [docs/oppna-fragor.md](../../docs/oppna-fragor.md). CPU-varianten: [docker/cpu-server/AGENTS.md](../cpu-server/AGENTS.md).
+
+Med `MODEL_GATE=vllm-sleep` startar `serve.sh` vLLM med `--enable-sleep-mode` och `VLLM_SERVER_DEV_MODE=1` (sömn-API:t, WP11.2, [0120](../../docs/beslut/0120-modellgrind-vllm-somn.md)); standard `none` ändrar ingenting.

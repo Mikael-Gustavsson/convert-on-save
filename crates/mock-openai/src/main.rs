@@ -86,7 +86,8 @@ fn main() -> ExitCode {
             println!(
                 "usage: mock-openai [serve|healthcheck]\n\
                  env: MOCK_MODE=granite|svg, MOCK_SERVED_MODEL, MOCK_PORT (8000),\n\
-                 MOCK_SVG=ok|broken|huge|first-broken-then-ok, MOCK_HUGE_BYTES, MOCK_DOCLANG_FILE"
+                 MOCK_SVG=ok|broken|huge|first-broken-then-ok, MOCK_HUGE_BYTES, MOCK_DOCLANG_FILE,\n\
+                 MOCK_WAKE_DELAY_MS, MOCK_START_ASLEEP=true|false"
             );
             Ok(())
         }

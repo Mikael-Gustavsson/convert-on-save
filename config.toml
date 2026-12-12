@@ -140,6 +140,17 @@ max_concurrency = 4
 # OCR:ade (utan textlager) räknas inte. Fristående bilder går alltid native med OCR.
 min_chars_per_page = 50
 
+[vlm.gate]
+# Väckning och sömn av granite-vlm (WP11.2). "none" = alltid vaken (standard).
+# "vllm-sleep": docmirror väcker tjänsten (POST /wake_up) innan VLM-arbete skickas och
+# söver den (POST /sleep?level=1&mode=wait) efter idle_secs utan anrop. Kräver
+# --enable-sleep-mode och VLLM_SERVER_DEV_MODE=1 i vLLM (compose: MODEL_GATE=vllm-sleep
+# i profilen gpu); vLLM:s sömnläge finns inte på CPU. Flagga: --model-gate /
+# DOCMIRROR_MODEL_GATE (gäller både [vlm.gate] och [svg.gate]).
+backend = "none"
+idle_secs = 600            # 0 = söv aldrig under körningen (convert --sleep-after söver efteråt)
+wake_timeout_secs = 120    # väcks den inte i tid blir dokumentet needs_retry
+
 [svg]
 # Vektorisering med Unlimited-SVG i svg-worker. Flagga: --no-svg / DOCMIRROR_NO_SVG.
 # Diagram vektoriseras, foton behålls som raster. svg_params i indexet (dedup) är en
@@ -160,6 +171,13 @@ max_svg_bytes = 1048576    # större SVG räknas som misslyckad -> originalraste
 # Svar från svg-worker får vara högst 8 MiB + max_svg_bytes (JSON-omslaget runt SVG:n).
 timeout_secs = 1800        # GPU; på CPU 3600–7200 (DOCMIRROR_SVG_TIMEOUT_SECS, profilen cpu-svg)
 max_concurrency = 1        # svg-worker körs med --max-num-seqs 1
+
+[svg.gate]
+# Som [vlm.gate], för svg-worker. Väcks den inte i tid sparas originalrastret och
+# dokumentet försöks igen nästa pass.
+backend = "none"
+idle_secs = 600
+wake_timeout_secs = 120
 
 [watch]
 # docmirror watch SRC DST (WP11): långlivad bevakning som kör samma inkrementella pass

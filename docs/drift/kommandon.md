@@ -12,6 +12,9 @@ docker compose --profile fetch-models run --rm fetch-models
 
 # gpu: docling + granite-vlm + svg-worker
 docker compose --profile gpu run --rm docmirror convert /src /dst [--model 500m|2b] [--force] [--force-svg] [--prune] [--dry-run]
+# gpu med sömnläge (WP11.2): MODEL_GATE=vllm-sleep i .env, starta om granite-vlm och svg-worker;
+# --sleep-after söver dem när körningen är klar (watch söver efter idle_secs)
+docker compose --profile gpu run --rm docmirror convert /src /dst --sleep-after
 
 # cpu: bara docling på CPU; --no-vlm och --no-svg är implicita (DOCMIRROR_NO_VLM/NO_SVG)
 docker compose --profile cpu run --rm docmirror-cpu convert /src /dst

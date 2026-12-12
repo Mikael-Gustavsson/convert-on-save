@@ -9,6 +9,7 @@ Syfte: allt som ännu inte är verifierat eller beslutat, grupperat efter vad so
 - WP7, bara på GPU: `gpu_live_svg`, att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
 - WP8, bara på GPU: `evaluate` i profilen `gpu` med riktiga modeller (andel bildtext som `<text>` i Unlimited-SVG:s utdata, SVG-storlekar, VLM-tider per sida, 500M mot 2B), och manuella iakttagelser i rapporten. `resvg` renderar inte text i `FROM scratch` (inga typsnitt); vill man se texten i PNG:erna kan rapporten köras med `--no-convert` i en avbild med typsnitt.
 - GPU-minnesfördelningen: `--gpu-memory-utilization` 0,30 (`granite-vlm`) och 0,55 (`svg-worker`) är preliminära ([0011](beslut/0011-gpu-minne-preliminart.md), Steg 0 punkt 2).
+- WP11.2, bara på GPU (`gpu_live_sleep`, `scripts/release-check.sh --gpu` startar med `MODEL_GATE=vllm-sleep`): att `granite-vlm` (vLLM 0.35.0 med MTP och `--api-server-count 2`) och `svg-worker` (vLLM 0.33.0, patchad) startar och sover med `--enable-sleep-mode`, väckningstiden, och att `/v1/models` svarar under sömn ([0120](beslut/0120-modellgrind-vllm-somn.md)). Fel rapporteras som buggar; standard är `MODEL_GATE=none`.
 
 ## Modellkvalitet och OCR
 
@@ -32,6 +33,6 @@ Syfte: allt som ännu inte är verifierat eller beslutat, grupperat efter vad so
 
 ## Bevakning (WP11)
 
-- 11.2 (modellgrind, `docmirror-watch` i `gpu` beror fortfarande på friska modelltjänster) återstår; 11.4 är struken (beslut 0119).
+- 11.2 är implementerat men inte verifierat på GPU (se "Kräver GPU-maskin"); 11.4 är struken (beslut 0119). `docmirror-watch` i `gpu` beror fortfarande på att modelltjänsterna är friska vid start.
 - Kostnaden för polling över SMB/NFS på stora träd är inte uppmätt.
 - inotify på overlay är bara provat i containern med namngiven volym.

@@ -25,6 +25,7 @@ Syfte: Rust-binären `docmirror` (crawl, routing, HTTP mot Docling och modelltj�
 | Textnormalisering och avstavning | [crates/docmirror/docs/textnormalisering.md](docs/textnormalisering.md) |
 | Index, journal, avstämning, sökvägar, id:n | [crates/docmirror/docs/index-och-journal.md](docs/index-och-journal.md) |
 | `watch` | [crates/docmirror/docs/watch.md](docs/watch.md) |
+| Väcka och söva modelltjänsterna (`ModelGate`) | [crates/docmirror/docs/modellgrind.md](docs/modellgrind.md) |
 | `evaluate` | [crates/docmirror/docs/evaluate.md](docs/evaluate.md) |
 | Tester och testnamn | [crates/docmirror/docs/testning.md](docs/testning.md) |
 | Beroenden | [crates/docmirror/docs/crates.md](docs/crates.md) |

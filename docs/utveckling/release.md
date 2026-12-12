@@ -20,7 +20,7 @@ scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--wit
 | e e2e-cpu | korpusen, `evaluate --fail-under 1.0`, andra körningen 0, `--force`, `docmirror check` | |
 | f e2e-mock | `MOCK_SVG=ok` (`--fail-under 0.9`) och `MOCK_SVG=broken` | |
 | g svg-worker | bygg `docker/svg-worker.Dockerfile` | `--with-svg-worker` |
-| h gpu | `gpu_live_granite`, `gpu_live_svg`; utan GPU `skipped (no GPU)` | `--gpu` |
+| h gpu | `gpu_live_granite`, `gpu_live_svg`, `gpu_live_sleep` (tjänsterna med `MODEL_GATE=vllm-sleep`); utan GPU `skipped (no GPU)` | `--gpu` |
 | i cpu-models | `cpu-vlm` med riktig Granite 500M på CPU | `--cpu-models` |
 | j watch | `docmirror-watch-live` + `watch_mock_live` (inotify och polling) | `--watch` |
 

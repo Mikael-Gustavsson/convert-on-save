@@ -2,13 +2,15 @@
 
 Syfte: var konfigurationen kommer ifrån, vilka miljövariabler som gäller och vad hälsokontrollen kontrollerar. Varje nyckel med standardvärde står i `config.toml` i roten.
 
-`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`, `DOCMIRROR_WATCH_EVENTS` (`watch --events`), `TZ` (tidszon för `watch.full_reconcile_at`, POSIX-sträng); API-nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY`) och CLI-flaggor.
+`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`, `DOCMIRROR_WATCH_EVENTS` (`watch --events`), `DOCMIRROR_MODEL_GATE` (`--model-gate`, sätter `vlm.gate.backend` och `svg.gate.backend`), `TZ` (tidszon för `watch.full_reconcile_at`, POSIX-sträng); API-nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY`) och CLI-flaggor.
 
 `docmirror healthcheck` läser konfigurationen (uttrycklig `--config` måste finnas; annars `/config/config.toml` om den finns, annars standardvärden), validerar den, skriver `ok` och avslutar med kod 0. Vid fel loggas orsaken och koden blir 1.
 
 `docmirror healthcheck --watch` kontrollerar dessutom statusfilen från `watch` (`watch.status_file`, standard `<state_dir>/watch-status.json`): kod 1 om den saknas, om `watch` har stoppat eller om hjärtslaget är äldre än `stale_after_secs` (3 × pollintervallet, minst 300 s).
 
 Avsnittet `[watch]` i `config.toml`: `poll_interval_secs` (60), `settle_secs` (10), `events` (`auto`|`on`|`off`), `event_debounce_ms` (2000), `full_reconcile_at` (`"03:00"` eller `"off"`), `full_reconcile_interval_secs` (0 = klockslaget gäller), `prune` (true), `max_delete_ratio` (0,2), `max_delete_floor` (10), `status_file` (`"watch-status.json"`, relativ till `state_dir`; tom = av).
+
+Avsnitten `[vlm.gate]` och `[svg.gate]` (WP11.2): `backend` (`none`|`vllm-sleep`), `idle_secs` (600; 0 = söv aldrig under körningen), `wake_timeout_secs` (120). I compose styrs allt med `MODEL_GATE` i `.env` ([crates/docmirror/docs/modellgrind.md](../../crates/docmirror/docs/modellgrind.md), [0120](../beslut/0120-modellgrind-vllm-somn.md)).
 
 ## Nycklar som beslut har lagt till
 

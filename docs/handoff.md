@@ -15,12 +15,12 @@ Läget när den agentdrivna sessionen avslutades och arbetet gick över till man
 | `evaluate`, `check`, release-kontroll, release-agent | Klart |
 | CPU- och fjärrkörning av modellerna (WP10) | Klart. Profilerna `cpu-vlm`, `cpu-svg`, `cpu-vlm-vllm`, `remote` |
 | `docmirror watch` (WP11, steg 11.1 och 11.3) | Klart: polling, inotify där mounten stöder det, settle-tid, spärr mot massradering |
-| Väcka och söva modelltjänster (WP11, steg 11.2, 11.5) | **Inte påbörjat** (11.4 struken, [beslut 0119](beslut/0119-ingen-svcctl.md)) |
+| Väcka och söva modelltjänster (WP11, steg 11.2) | Klart mot mock, **inte verifierat på GPU** (`gpu_live_sleep`, [beslut 0120](beslut/0120-modellgrind-vllm-somn.md)); 11.4 struken ([beslut 0119](beslut/0119-ingen-svcctl.md)) |
 | Release v0.1.0 | **Inte taggad** (ärende #10 öppet) |
 
 ## Öppna ärenden
 
-- [#12 WP11](https://github.com/Mikael-Gustavsson/convert-on-save/issues/12): återstår 11.2 ModelGate med vLLM:s sovläge och 11.5 dokumentation. 11.4 (`svcctl`) är struken ([beslut 0119](beslut/0119-ingen-svcctl.md)); på CPU räcker `MODEL_IDLE_UNLOAD_SECS`. Design i [utredning-bevakning.md](utredning-bevakning.md).
+- [#12 WP11](https://github.com/Mikael-Gustavsson/convert-on-save/issues/12): 11.2 (modellgrind med vLLM:s sömnläge, `MODEL_GATE=vllm-sleep`) och 11.5 är gjorda; kvar är bara verifieringen på GPU (`scripts/release-check.sh --gpu`). 11.4 (`svcctl`) är struken ([beslut 0119](beslut/0119-ingen-svcctl.md)); på CPU räcker `MODEL_IDLE_UNLOAD_SECS`. Design i [utredning-bevakning.md](utredning-bevakning.md).
 - [#10 WP9 Release](https://github.com/Mikael-Gustavsson/convert-on-save/issues/10): kör release-agenten (`.claude/agents/release.md`) när du vill släppa. Den kör release-kontrollen, skriver CHANGELOG-posten om den saknas, taggar `v0.1.0` och skapar GitHub-releasen. CHANGELOG har en `[0.1.0]`-post från WP9 och en `Unreleased`-sektion med WP10–WP11, som behöver slås ihop eller ge en ny version.
 
 ## Det som bara kan verifieras på en GPU-maskin
@@ -29,7 +29,7 @@ Allt står i [oppna-fragor.md](oppna-fragor.md). Kortast väg: `docker compose -
 
 - att `granite-vlm` (vLLM 0.35.0) och `svg-worker` (vLLM 0.33.0, patchad) startar offline och ryms tillsammans med preliminära `--gpu-memory-utilization` 0,30/0,55
 - svensk kvalitet i Granite Docling V2 och Unlimited-SVG:s SVG-storlekar och tider på riktiga dokument
-- om vLLM-sovläget beter sig som utredningen förutsätter (krävs för 11.2)
+- om vLLM-sömnläget beter sig som utredningen förutsätter (`gpu_live_sleep`, 11.2)
 
 ## Utredningar som inte ledde till kod
 

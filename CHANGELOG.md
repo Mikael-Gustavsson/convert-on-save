@@ -10,6 +10,18 @@ separat med `schema` i `_meta`-posten.
 
 ### Tillagt
 
+- **WP11 steg 11.2 (#12):** modellgrind (`clients::gate`) som väcker `granite-vlm` och
+  `svg-worker` med vLLM:s sömnläge innan VLM- eller SVG-arbete skickas och söver dem
+  (`POST /sleep?level=1&mode=wait`) efter `idle_secs` utan anrop. Nya avsnitt
+  `[vlm.gate]` och `[svg.gate]` (`backend = "none"|"vllm-sleep"`, `idle_secs`,
+  `wake_timeout_secs`), flaggan `--model-gate` (`DOCMIRROR_MODEL_GATE`) och
+  `convert --sleep-after`. En tjänst som inte vaknar ger `needs_retry`. Compose:
+  `MODEL_GATE=vllm-sleep` startar `granite-vlm` och `svg-worker` med
+  `--enable-sleep-mode` och `VLLM_SERVER_DEV_MODE=1` (standard `none`). `mock-openai`
+  har `/sleep`, `/wake_up` och `/is_sleeping` (`MOCK_WAKE_DELAY_MS`,
+  `MOCK_START_ASLEEP`). Inte verifierat på GPU (`gpu_live_sleep`). Steg 11.4
+  (`svcctl`) är struket (beslut 0119), och nattlig körning med timer stöds inte längre
+  (beslut 0118).
 - **WP11 (#12, steg 11.1 och 11.3):** `docmirror watch SRC DST`, långlivad bevakning som
   ersätter den nattliga timern: pass vid start, vid filhändelser (inotify, bara på lokala
   Linux-filsystem enligt `/proc/self/mountinfo`; craten `inotify`, ISC) och med polltidur

@@ -205,3 +205,69 @@ fn prompt_extraction() {
     assert_eq!(p, "sys <doclang>");
     assert_eq!(imgs, vec!["data:x".to_owned()]);
 }
+
+async fn control(addr: SocketAddr, method: &str, target: &str) -> (u16, String) {
+    let req = format!("{method} {target} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n");
+    let (status, _, body) = raw(addr, req.as_bytes()).await;
+    (status, body)
+}
+
+#[tokio::test]
+async fn wp11_sleep_wake_and_chat_while_asleep() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut cfg = MockConfig::new(Mode::Svg);
+    cfg.wake_delay_ms = 20;
+    let events = Events::default();
+    tokio::spawn(serve_with_events(
+        listener,
+        cfg,
+        Recorded::default(),
+        events.clone(),
+    ));
+
+    assert_eq!(
+        control(addr, "GET", "/is_sleeping").await,
+        (200, r#"{"is_sleeping":false}"#.to_owned())
+    );
+    assert_eq!(
+        control(addr, "POST", "/sleep?level=1&mode=wait").await.0,
+        200
+    );
+    assert_eq!(
+        control(addr, "GET", "/is_sleeping").await.1,
+        r#"{"is_sleeping":true}"#
+    );
+    // Under sömn: 503 för chat, men modellistan och hälsan svarar.
+    let (status, _, _) = post(addr, &chat_body("Unlimited-SVG", "data:x", false)).await;
+    assert_eq!(status, 503);
+    assert_eq!(control(addr, "GET", "/v1/models").await.0, 200);
+    assert_eq!(control(addr, "GET", "/health").await.0, 200);
+
+    assert_eq!(control(addr, "POST", "/wake_up").await.0, 200);
+    let (status, _, _) = post(addr, &chat_body("Unlimited-SVG", "data:x", false)).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![
+            "sleep level=1 mode=wait".to_owned(),
+            "chat_while_asleep".to_owned(),
+            "wake_up".to_owned(),
+            "chat".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn wp11_sleep_settings_from_env() {
+    let env = |k: &str| match k {
+        "MOCK_WAKE_DELAY_MS" => Some("250".to_owned()),
+        "MOCK_START_ASLEEP" => Some("true".to_owned()),
+        _ => None,
+    };
+    let c = MockConfig::from_env(env, |_| Ok(String::new())).unwrap();
+    assert_eq!(c.wake_delay_ms, 250);
+    assert!(c.start_asleep);
+    let bad = |k: &str| (k == "MOCK_START_ASLEEP").then(|| "maybe".to_owned());
+    assert!(MockConfig::from_env(bad, |_| Ok(String::new())).is_err());
+}

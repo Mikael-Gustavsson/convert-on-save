@@ -14,9 +14,9 @@ Syfte: testkonventioner, testfiler och namn på de tester som körs separat.
 
 | Fil | Innehåll |
 |---|---|
-| `pipeline.rs`, `vlm.rs`, `evaluate.rs`, `watch.rs`, `remote.rs` | körs i `cargo test` (`remote.rs`: https mot TLS-mockar med `rcgen`/`tokio-rustls`) |
+| `pipeline.rs`, `vlm.rs`, `evaluate.rs`, `watch.rs`, `gate.rs`, `remote.rs` | körs i `cargo test` (`remote.rs`: https mot TLS-mockar med `rcgen`/`tokio-rustls`) |
 | `docling_live.rs` | `#[ignore]`: `docling_live_*`, `check_dst_from_env`, `questions_from_env` |
-| `vlm_live.rs` | `#[ignore]`: `vlm_mock_live`, `gpu_live_granite`, `cpu_live_granite` |
+| `vlm_live.rs` | `#[ignore]`: `vlm_mock_live`, `gpu_live_granite`, `gpu_live_sleep` (WP11.2, `MODEL_GATE=vllm-sleep`), `cpu_live_granite` |
 | `svg_live.rs` | `#[ignore]`: `svg_mock_live`, `gpu_live_svg` |
 | `watch_live.rs` | `#[ignore]`: `watch_mock_live` (tjänsten `itest-watch`) |
 | `common/` | skal kring `evaluate::questions` |

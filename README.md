@@ -224,6 +224,12 @@ startar alltså om efter en omstart av Docker. Med `docker compose run` går sam
   `/state/logs/watch-<datum>.jsonl`.
 - **Fel.** Saknas `SRC` eller svarar inte docling loggas passet som fel och görs om vid
   nästa utlösare. Fel i `DST`, index eller journal avslutar tjänsten (kod 1), och Docker
+- **Söva modelltjänsterna (GPU).** Med `MODEL_GATE=vllm-sleep` i `.env` startar
+  `granite-vlm` och `svg-worker` med vLLM:s sömnläge. `watch` väcker dem innan ett
+  skannat dokument eller diagram skickas och söver dem efter `idle_secs` (600 s) utan
+  arbete; `convert --sleep-after` söver dem när körningen är klar. Standard är `none`
+  (alltid vakna); sömnläget är ännu inte verifierat på GPU
+  ([beslut 0120](docs/beslut/0120-modellgrind-vllm-somn.md)).
   startar om den.
 
 ### Engångskörning med `convert`

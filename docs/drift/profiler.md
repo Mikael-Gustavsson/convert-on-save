@@ -22,6 +22,8 @@ Syfte: vilka tjänster `compose.yaml` har, vilken profil som startar vad och vil
 
 `GRANITE_MODEL=500m|2b` (standard `500m`) styr `granite-vlm` (repo, låst revision, flaggor i ett startskript), `docling` (`DOCLING_RS_VLM_MODEL`, fin väg) och `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
 
+`MODEL_GATE=none|vllm-sleep` (standard `none`, profilerna `gpu` och `mock`, WP11.2) startar `granite-vlm` och `svg-worker` med vLLM:s sömnläge (`--enable-sleep-mode`, `VLLM_SERVER_DEV_MODE=1`) och sätter `DOCMIRROR_MODEL_GATE`, så att `docmirror` väcker dem före arbete och söver dem efter tomgång ([0120](../beslut/0120-modellgrind-vllm-somn.md)). Mockarna har alltid sömn-API:t.
+
 Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` används bara av `fetch-models` och `remote` bara av `docmirror-remote`/`docling-remote` (profilen `remote`). Volymer: `models` (vikter, delas av GPU-tjänsterna, som körs med `HF_HUB_OFFLINE=1`), `state` (journal, loggar, rapporter, cache), samt bind-monteringar `/src:ro` och `/dst`.
 
 ## Profiler

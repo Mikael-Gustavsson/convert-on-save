@@ -20,6 +20,7 @@ Syfte: vilken modul som ansvarar för vad, och i vilket arbetspaket den kom till
 | `logging` | `tracing` till stdout och körlogg `<state>/logs/run-<tid>.jsonl` | 4 |
 | `clients::http` | Gemensamt HTTP-lager: reqwest (rustls/ring), tidsgräns, omförsök med backoff, semafor per tjänst | 5 |
 | `clients::openai` | `GET {base}/models` och kontrollen att rätt modell serveras (`granite-vlm`) | 6 |
+| `clients::gate` | `ModelGate`: väcker `granite-vlm`/`svg-worker` (vLLM:s sömnläge) före arbete och söver dem efter tomgång; `convert --sleep-after` ([modellgrind.md](modellgrind.md)) | 11 |
 | `clients::docling` | Klient `rs`/`py` mot Docling, `DoclingConverter` (native och VLM), hälsokontroll; `schema` (serde-modell av DoclingDocument), `mapper` (DoclingDocument → mellanmodellen) | 5 |
 | `clients::svg` | Klient mot `svg-worker`: `chat.completions` som Unlimited-SVG:s `infer_vllm.py`, modellkontroll | 7 |
 | `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup), `multipage` (flersidig TIFF → PNG per sida), `classify` (diagram/foto), `preprocess` (Unlimited-SVG:s förbehandling), `vector::SvgProcessor` (dedup, `svg-worker`, omförsök, reserv) | 4, 5, 7 |
