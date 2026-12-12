@@ -1,26 +1,26 @@
-# docmirror: kom igång
+# docmirror: getting started
 
-`docmirror` speglar en katalog med dokument (PDF, Word, PowerPoint, Excel, HTML, bilder,
-skannade sidor) till en katalog med **en Markdown-fil per källfil**. Sedan kan du och din
-LLM söka i allt med `rg`, `grep` och `cat`, och varje träff pekar tillbaka till
-originalfilen och sidan, bilden eller bladet.
+`docmirror` mirrors a directory of documents (PDF, Word, PowerPoint, Excel, HTML, images,
+scanned pages) to a directory with **one Markdown file per source file**. You and your
+LLM can then search everything with `rg`, `grep` and `cat`, and every hit points back to
+the original file and the page, slide or sheet.
 
-Du behöver bara **Docker** med compose v2 (Docker Desktop på Windows och macOS, Docker
-Engine på Linux), cirka 4 GB disk och internet första gången. Du behöver inte klona
-repot.
+All you need is **Docker** with compose v2 (Docker Desktop on Windows and macOS, Docker
+Engine on Linux), about 4 GB of disk and internet access the first time. You do not need
+to clone the repository.
 
-## 1. Hämta compose-filen, inställningarna och demodokumenten
+## 1. Download the compose file, the settings and the demo documents
 
-Linux och macOS:
+Linux and macOS:
 
 ```sh
 mkdir docmirror && cd docmirror
 base=https://github.com/Mikael-Gustavsson/convert-on-save/releases/latest/download
 curl -fLO $base/compose.yaml
 curl -fL  $base/env.example -o .env
-curl -fL  $base/docmirror-demo.tar.gz | tar xz        # skapar ./demo
+curl -fL  $base/docmirror-demo.tar.gz | tar xz        # creates ./demo
 mkdir -p dst state
-# Bara Linux: kör som din egen användare
+# Linux only: run as your own user
 printf 'DOCMIRROR_UID=%s\nDOCMIRROR_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 ```
 
@@ -35,41 +35,43 @@ curl.exe -fLO "$base/docmirror-demo.tar.gz"; tar xzf docmirror-demo.tar.gz
 mkdir dst, state
 ```
 
-## 2. Starta
+## 2. Start
 
 ```sh
 docker compose up -d
 ```
 
-Första gången hämtas avbilderna (cirka 3 GB, mest Docling). Sedan speglar `docmirror`
-`./demo` till `./dst` och fortsätter bevaka katalogen: ändrar du, lägger till eller tar
-bort en fil syns det i `./dst` inom en minut.
+The first time, the images are downloaded (about 3 GB, mostly Docling). Then `docmirror`
+mirrors `./demo` to `./dst` and keeps watching the directory: if you change, add or
+delete a file, it shows up in `./dst` within a minute.
 
 ```sh
-docker compose ps                    # båda tjänsterna "healthy"
-docker compose logs -f docmirror     # "watch pass finished" när ett pass är klart
+docker compose ps                    # both services "healthy"
+docker compose logs -f docmirror     # "watch pass finished" when a pass is done
 ```
 
-## 3. Sök
+## 3. Search
+
+The demo documents are in Swedish; `styrgrupp` means "steering group".
 
 ```sh
-rg -n -i 'styrgrupp' dst --glob '*.md'      # utan ripgrep: grep -rni styrgrupp dst
+rg -n -i 'styrgrupp' dst --glob '*.md'      # without ripgrep: grep -rni styrgrupp dst
 ```
 
-Träffen i `dst/presentationer/Projektöversikt.pptx.md` kommer från texten i en **bild**
-av ett organisationsschema. Raden `<!-- docmirror:loc slide=3 -->` närmast ovanför
-träffen anger bilden i presentationen, och `source_url` i filens huvud pekar på
-originalet. Mer om formatet:
-[utdatakontraktet](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/kontrakt/utdata.md).
+The hit in `dst/presentationer/Projektöversikt.pptx.md` comes from the text in an
+**image** of an organisation chart. The line `<!-- docmirror:loc slide=3 -->` nearest
+above the hit gives the slide in the presentation, and `source_url` in the file's header
+points to the original. More about the format:
+[the output contract](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/kontrakt/utdata.md).
 
-## 4. Använd dina egna dokument
+## 4. Use your own documents
 
-Ändra i `.env` och starta om:
+Edit `.env` and restart:
 
 ```sh
-SRC_PATH=/srv/projekt          # Windows: D:/projekt (snedstreck)
-DST_PATH=/srv/projekt-md       # en ny tom katalog
-STATE_PATH=/srv/projekt-state  # en ny tom katalog per DST
+SRC_PATH=/srv/projekt          # Windows: D:/projekt (forward slashes)
+DST_PATH=/srv/projekt-md       # a new empty directory
+STATE_PATH=/srv/projekt-state  # a new empty directory per DST
 SOURCE_URL_BASE=file://filserver.example/projekt/
 ```
 
@@ -77,55 +79,56 @@ SOURCE_URL_BASE=file://filserver.example/projekt/
 docker compose up -d
 ```
 
-`SRC_PATH` monteras skrivskyddat och skrivs aldrig. `DST_PATH` innehåller all text ur
-`SRC_PATH`, så den ska inte vara mer åtkomlig än källan. Undanta kataloger med en tom
-fil `.docmirror-ignore`.
+`SRC_PATH` is mounted read-only and is never written to. `DST_PATH` contains all text
+from `SRC_PATH`, so it must not be more accessible than the source. Exclude directories
+with an empty `.docmirror-ignore` file.
 
-## 5. Skannade sidor och diagram (valfritt)
+## 5. Scanned pages and diagrams (optional)
 
-Utan modeller läser Docling text, tabeller och (med OCR) text i bilder. Två modeller kan
-läggas till, båda på CPU:
+Without models, Docling reads text, tables and (with OCR) text in images. Two models can
+be added, both on CPU:
 
-| Läge | Vad det ger | Krav |
+| Mode | What it gives | Requirements |
 |---|---|---|
-| Standard | Text, tabeller, OCR (Tesseract, svenska) | Ingen modell |
-| `vlm` | Granite Docling V2 läser skannade sidor med layout | cirka 1 GiB RAM, 15–130 s per sida, 1,1 GB vikter (cirka 6 min att hämta) |
-| `svg` | Unlimited-SVG ritar om diagram som SVG med sökbar text | minst 16 GiB RAM, minuter per diagram, cirka 6 GB vikter |
+| Default | Text, tables, OCR (Tesseract, Swedish) | No model |
+| `vlm` | Granite Docling V2 reads scanned pages with layout | about 1 GiB RAM, 15–130 s per page, 1.1 GB of weights (about 6 min to download) |
+| `svg` | Unlimited-SVG redraws diagrams as SVG with searchable text | at least 16 GiB RAM, minutes per diagram, about 6 GB of weights |
 
-Välj läge i `.env` (färdiga block finns i filen), hämta vikterna en gång och starta om:
+Choose the mode in `.env` (ready-made blocks are in the file), download the weights once
+and restart:
 
 ```sh
 docker compose --profile fetch-models run --rm fetch-models
 docker compose up -d
 ```
 
-## Vardagskommandon
+## Everyday commands
 
 ```sh
-docker compose stop docmirror                            # stoppa bevakningen först
-docker compose run --rm docmirror convert /src /dst      # engångskörning
-docker compose run --rm docmirror convert /src /dst --force   # skriv om allt
-docker compose run --rm --no-deps docmirror check /dst   # kontrollera DST
-docker compose up -d                                     # starta bevakningen igen
-docker compose down                                      # stoppa allt; dst och state ligger kvar
+docker compose stop docmirror                            # stop the watcher first
+docker compose run --rm docmirror convert /src /dst      # one-off run
+docker compose run --rm docmirror convert /src /dst --force   # rewrite everything
+docker compose run --rm --no-deps docmirror check /dst   # check DST
+docker compose up -d                                     # start the watcher again
+docker compose down                                      # stop everything; dst and state remain
 ```
 
-Kör aldrig `convert` medan bevakningen är igång mot samma `DST`.
+Never run `convert` while the watcher is running against the same `DST`.
 
-## Felsökning
+## Troubleshooting
 
-- **`bind source path does not exist`**: `SRC_PATH` finns inte. Kontrollera sökvägen i
+- **`bind source path does not exist`**: `SRC_PATH` does not exist. Check the path in
   `.env`.
-- **`Permission denied` i loggen (Linux)**: sätt `DOCMIRROR_UID`/`DOCMIRROR_GID` (steg 1)
-  eller gör `dst` och `state` skrivbara för användaren.
-- **Git Bash på Windows**: sätt `MSYS_NO_PATHCONV=1`, annars skrivs `/src` och `/dst` om
-  till Windows-sökvägar.
-- **Långsam bevakning på Windows-diskar**: Docker Desktop ger inga filhändelser från
-  Windows-kataloger, så bevakningen pollar (en gång i minuten, cirka 1 minut per 20 000
-  filer).
-- **Mac med Apple-processor**: avbilderna är bara byggda för amd64 och körs via Rosetta.
-  Det fungerar, men långsammare.
+- **`Permission denied` in the log (Linux)**: set `DOCMIRROR_UID`/`DOCMIRROR_GID`
+  (step 1) or make `dst` and `state` writable for the user.
+- **Git Bash on Windows**: set `MSYS_NO_PATHCONV=1`, otherwise `/src` and `/dst` are
+  rewritten to Windows paths.
+- **Slow watching on Windows drives**: Docker Desktop delivers no file events from
+  Windows directories, so the watcher polls (once a minute, about 1 minute per 20,000
+  files).
+- **Mac with Apple silicon**: the images are built only for amd64 and run via Rosetta.
+  It works, but more slowly.
 
-Mer: [README](https://github.com/Mikael-Gustavsson/convert-on-save#readme),
-[drift och bevakning](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/drift/bevakning.md),
-[kända begränsningar](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/oppna-fragor.md).
+More: [README](https://github.com/Mikael-Gustavsson/convert-on-save#readme),
+[operations and watching](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/drift/bevakning.md),
+[known limitations](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/oppna-fragor.md).
