@@ -114,8 +114,10 @@ docker compose stop docmirror
 docker compose run --rm docmirror convert /src /dst --force
 ```
 
-The line `files: … | converted: … (ok=… partial=…)` in the summary must not contain
-`failed`, and on the demo corpus `partial` should not appear either.
+The last line is the summary, `{"summary":{…}}`. It must contain `"failed":[]`, and
+`by_status` must be `{"ok":12,"unsupported":2}` (the demo corpus has two files that are
+not supported on purpose, `arkiv.zip` and `ritning.dwg`). `partial` means that a page or
+an image failed.
 
 **3. Scanned pages went through Granite** (the demo documents are in Swedish).
 
@@ -140,7 +142,7 @@ vectorised. Occasional cases are normal; if every diagram fails, something is wr
 
 ```sh
 docker compose run --rm --no-deps docmirror check /dst        # exit code 0
-docker compose run --rm docmirror convert /src /dst           # converted: 0
+docker compose run --rm docmirror convert /src /dst           # "converted":0
 docker compose up -d                                          # start the watcher again
 ```
 
