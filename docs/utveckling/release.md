@@ -39,7 +39,7 @@ scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--wit
 
 1. **version**: the tag = `[workspace.package]` = the tags in `deploy/compose.yaml`.
 2. **images**: builds `runtime` from `docker/docmirror.Dockerfile`, `docker/granite-cpu.Dockerfile` and `docker/svg-cpu.Dockerfile` for `linux/amd64` and publishes `ghcr.io/mikael-gustavsson/{docmirror,docmirror-granite-cpu,docmirror-svg-cpu}` with the tags `<version>`, `<major>.<minor>` and `latest`.
-3. **assets**: writes the digests into a copy of `deploy/compose.yaml`, packs the test corpus as `docmirror-demo.tar.gz` (`demo/`), smoke-tests the stack with the published images exactly like the quick start, and then uploads `compose.yaml`, `env.example`, `QUICKSTART.md` and `docmirror-demo.tar.gz` and appends `## Avbilder` to the notes. Finally it checks that the images can be pulled anonymously (warning otherwise).
+3. **assets**: writes the digests into a copy of `deploy/compose.yaml`, packs the test corpus as `docmirror-demo.tar.gz` (`demo/`), smoke-tests the stack with the published images exactly like the quick start, and then uploads `compose.yaml`, `env.example`, `QUICKSTART.md` and `docmirror-demo.tar.gz` and appends `## Images` to the notes. Finally it checks that the images can be pulled anonymously (warning otherwise).
 
 **Before a release:** bump the version in `[workspace.package]`, in `Cargo.lock` (`cargo update --workspace`) and in all `ghcr.io/mikael-gustavsson/…:<version>` in `deploy/compose.yaml`. Otherwise step k and the workflow stop.
 

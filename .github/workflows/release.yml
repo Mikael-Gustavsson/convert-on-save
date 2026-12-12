@@ -62,15 +62,15 @@ jobs:
           - name: docmirror
             context: .
             file: docker/docmirror.Dockerfile
-            description: "docmirror: speglar ett källträd till sökbar Markdown (FROM scratch, statisk binär)"
+            description: "docmirror: mirrors a source tree to searchable Markdown (FROM scratch, static binary)"
           - name: docmirror-granite-cpu
             context: docker
             file: docker/granite-cpu.Dockerfile
-            description: "Granite Docling V2 på CPU bakom ett OpenAI-kompatibelt API, för docmirror"
+            description: "Granite Docling V2 on CPU behind an OpenAI-compatible API, for docmirror"
           - name: docmirror-svg-cpu
             context: docker
             file: docker/svg-cpu.Dockerfile
-            description: "Unlimited-SVG på CPU bakom ett OpenAI-kompatibelt API, för docmirror"
+            description: "Unlimited-SVG on CPU behind an OpenAI-compatible API, for docmirror"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -175,15 +175,15 @@ jobs:
             dist/compose.yaml dist/env.example dist/QUICKSTART.md dist/docmirror-demo.tar.gz
           {
             echo
-            echo "## Avbilder"
+            echo "## Images"
             echo
-            echo "Låsta med digest i \`compose.yaml\` ovan (linux/amd64):"
+            echo "Pinned by digest in \`compose.yaml\` above (linux/amd64):"
             echo
             echo '```'
             cat dist/digests.txt
             echo '```'
           } > digests.md
-          if ! gh release view "$TAG" --json body --jq .body | grep -q '^## Avbilder$'; then
+          if ! gh release view "$TAG" --json body --jq .body | grep -q '^## Images$'; then
             gh release view "$TAG" --json body --jq .body > body.md
             cat digests.md >> body.md
             gh release edit "$TAG" --notes-file body.md
