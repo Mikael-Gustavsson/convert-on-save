@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 800" width="980" height="800" role="img" aria-labelledby="title desc">
-  <title id="title">Utdatakontraktet i DST</title>
-  <desc id="desc">Målträdet DST med speglade .md-filer, _assets och _index.jsonl, hur en .md är uppbyggd (frontmatter, källrad, lägesmarkörer, bildlänk och bildtextblock), posttyperna i _index.jsonl och hur en träff spåras till originalfilen.</desc>
+  <title id="title">The output contract in DST</title>
+  <desc id="desc">The destination tree DST with mirrored .md files, _assets and _index.jsonl, how an .md is structured (frontmatter, source line, location markers, image link and image-text block), the record types in _index.jsonl and how a hit is traced to the original file.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -26,33 +26,33 @@
   </style>
   <rect x="0" y="0" width="980" height="800" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">Utdatakontraktet i DST</text>
-  <text x="24" y="62" class="st">Publikt gränssnitt mot sökskillen; ändras bara med höjt schema i _index.jsonl (docs/kontrakt/utdata.md)</text>
+  <text x="24" y="38" class="t">The output contract in DST</text>
+  <text x="24" y="62" class="st">Public interface for the search skill; changes only with a bumped schema in _index.jsonl (docs/kontrakt/utdata.md)</text>
 
-  <!-- Trädet -->
+  <!-- The tree -->
   <rect x="16" y="86" width="310" height="330" rx="10" class="vol"/>
-  <text x="30" y="108" class="h">Målträdet DST</text>
+  <text x="30" y="108" class="h">Destination tree DST</text>
   <text x="30" y="132" class="mc">DST/</text>
   <text x="30" y="151" class="mc">├─ _index.jsonl</text>
-  <text x="160" y="151" class="s">bara metadata</text>
+  <text x="160" y="151" class="s">metadata only</text>
   <text x="30" y="170" class="mc">├─ _assets/</text>
-  <text x="130" y="170" class="s">alla bilder, delas</text>
+  <text x="130" y="170" class="s">all images, shared</text>
   <text x="30" y="189" class="mc">│  ├─ 3f/3fq7…k0.svg</text>
   <text x="30" y="208" class="mc">│  └─ qx/qx2h…zg.png</text>
   <text x="30" y="227" class="mc">├─ avtal/</text>
   <text x="30" y="246" class="mc">│  └─ Avtal 2024.pdf.md</text>
   <text x="30" y="265" class="mc">└─ presentationer/</text>
   <text x="52" y="284" class="mc">└─ Projektöversikt.pptx.md</text>
-  <text x="30" y="312" class="s">• en .md per källfil, speglad struktur</text>
-  <text x="30" y="330" class="s">• namn: originalnamn + .md</text>
-  <text x="30" y="348" class="s">• id: 128 slumpbitar, 26 tecken</text>
-  <text x="30" y="366" class="s">• _assets/&lt;två första tecknen&gt;/&lt;id&gt;</text>
-  <text x="30" y="384" class="s">• SVG eller orört originalraster</text>
-  <text x="30" y="402" class="s">• åtkomst: samma eller snävare än SRC</text>
+  <text x="30" y="312" class="s">• one .md per source file, mirrored structure</text>
+  <text x="30" y="330" class="s">• name: original name + .md</text>
+  <text x="30" y="348" class="s">• id: 128 random bits, 26 chars</text>
+  <text x="30" y="366" class="s">• _assets/&lt;first two chars&gt;/&lt;id&gt;</text>
+  <text x="30" y="384" class="s">• SVG or untouched original raster</text>
+  <text x="30" y="402" class="s">• access: same as or stricter than SRC</text>
 
-  <!-- Anatomi -->
+  <!-- Anatomy -->
   <rect x="346" y="86" width="354" height="480" rx="10" class="pan"/>
-  <text x="360" y="108" class="h">En .md (förkortad)</text>
+  <text x="360" y="108" class="h">An .md (abridged)</text>
 
   <rect x="358" y="120" width="330" height="182" rx="8" class="code"/>
   <text x="370" y="138" class="hb">1 Frontmatter (YAML)</text>
@@ -67,17 +67,17 @@
   <text x="370" y="292" class="mc">---</text>
 
   <rect x="358" y="312" width="330" height="62" rx="8" class="code"/>
-  <text x="370" y="330" class="hb">2 Källrad</text>
+  <text x="370" y="330" class="hb">2 Source line</text>
   <text x="370" y="347" class="mc">&gt; Källa: [Projektöversikt.pptx](…)</text>
   <text x="384" y="364" class="mc">· PPTX · 5 bilder · ändrad …</text>
 
   <rect x="358" y="384" width="330" height="62" rx="8" class="code"/>
-  <text x="370" y="402" class="hb">3 Lägesmarkör och innehåll</text>
+  <text x="370" y="402" class="hb">3 Location marker and content</text>
   <text x="370" y="419" class="mc">&lt;!-- docmirror:loc slide=3 --&gt;</text>
   <text x="370" y="436" class="mc"># Organisation</text>
 
   <rect x="358" y="456" width="330" height="98" rx="8" class="code"/>
-  <text x="370" y="474" class="hb">4 Bildlänk och bildtext</text>
+  <text x="370" y="474" class="hb">4 Image link and image text</text>
   <text x="370" y="491" class="mc">![Bild 1](../_assets/qx/qx2h….png)</text>
   <text x="370" y="508" class="mc">&lt;!-- docmirror:image-text qx2h… --&gt;</text>
   <text x="370" y="525" class="mc">Styrgrupp, Projektledare …</text>
@@ -86,7 +86,7 @@
   <!-- Index -->
   <rect x="720" y="86" width="244" height="480" rx="10" class="pan"/>
   <text x="734" y="108" class="h">_index.jsonl</text>
-  <text x="734" y="126" class="s">en JSON-post per rad</text>
+  <text x="734" y="126" class="s">one JSON record per line</text>
 
   <rect x="732" y="138" width="220" height="62" rx="8" class="rec"/>
   <text x="744" y="156" class="hb">meta</text>
@@ -94,8 +94,8 @@
   <text x="744" y="190" class="mc">dst_id, version</text>
 
   <rect x="732" y="214" width="220" height="114" rx="8" class="rec"/>
-  <text x="744" y="232" class="hb">doc (en per .md)</text>
-  <text x="744" y="249" class="mc">key: &lt;dok-id&gt;</text>
+  <text x="744" y="232" class="hb">doc (one per .md)</text>
+  <text x="744" y="249" class="mc">key: &lt;doc-id&gt;</text>
   <text x="744" y="266" class="mc">source_path, source_url</text>
   <text x="744" y="283" class="mc">md, route, status</text>
   <text x="744" y="300" class="mc">sha256, mtime, size</text>
@@ -105,45 +105,45 @@
   <text x="850" y="356" class="s">assets[] → key</text>
 
   <rect x="732" y="376" width="220" height="114" rx="8" class="rec"/>
-  <text x="744" y="394" class="hb">asset (en per bildfil)</text>
+  <text x="744" y="394" class="hb">asset (one per image file)</text>
   <text x="744" y="411" class="mc">key: &lt;asset-id&gt;</text>
   <text x="744" y="428" class="mc">path: _assets/xx/id.ext</text>
   <text x="744" y="445" class="mc">image_sha256, svg_params</text>
   <text x="744" y="462" class="mc">kind, mode, format</text>
   <text x="744" y="479" class="mc">status, model</text>
 
-  <text x="734" y="514" class="s">sorterad på type, sedan key;</text>
-  <text x="734" y="532" class="s">skrivs om atomiskt; aldrig</text>
-  <text x="734" y="550" class="s">extraherad text</text>
+  <text x="734" y="514" class="s">sorted by type, then key;</text>
+  <text x="734" y="532" class="s">rewritten atomically; never</text>
+  <text x="734" y="550" class="s">extracted text</text>
 
-  <!-- Referenser -->
+  <!-- References -->
   <line x1="730" y1="290" x2="690" y2="290" class="ard" marker-end="url(#a)"/>
   <text x="710" y="282" class="s" text-anchor="middle">md</text>
   <line x1="688" y1="482" x2="730" y2="482" class="ard" marker-end="url(#a)"/>
   <path d="M358,491 H336 V204 H260" class="ard" marker-end="url(#a)"/>
 
-  <!-- Spårbarhet -->
-  <text x="24" y="598" class="lbl">Från träff till original</text>
+  <!-- Traceability -->
+  <text x="24" y="598" class="lbl">From hit to original</text>
   <rect x="16" y="610" width="220" height="100" rx="8" class="host"/>
-  <text x="28" y="630" class="hb">1 Sök</text>
+  <text x="28" y="630" class="hb">1 Search</text>
   <text x="28" y="650" class="mc">rg -n -i 'styrgrupp'</text>
-  <text x="28" y="670" class="s">ger fil och rad n</text>
-  <text x="28" y="688" class="s">(även text i bilder)</text>
+  <text x="28" y="670" class="s">gives file and line n</text>
+  <text x="28" y="688" class="s">(also text in images)</text>
 
   <rect x="256" y="610" width="220" height="100" rx="8" class="code"/>
-  <text x="268" y="630" class="hb">2 Läge</text>
-  <text x="268" y="650" class="s">närmaste loc-markör</text>
-  <text x="268" y="668" class="s">ovanför rad n:</text>
+  <text x="268" y="630" class="hb">2 Location</text>
+  <text x="268" y="650" class="s">nearest loc marker</text>
+  <text x="268" y="668" class="s">above line n:</text>
   <text x="268" y="688" class="mc">slide=3</text>
 
   <rect x="496" y="610" width="220" height="100" rx="8" class="code"/>
-  <text x="508" y="630" class="hb">3 Källa</text>
-  <text x="508" y="650" class="s">frontmatter i samma .md:</text>
+  <text x="508" y="630" class="hb">3 Source</text>
+  <text x="508" y="650" class="s">frontmatter in the same .md:</text>
   <text x="508" y="670" class="mc">source_url</text>
-  <text x="508" y="688" class="s">(eller source_path)</text>
+  <text x="508" y="688" class="s">(or source_path)</text>
 
   <rect x="736" y="610" width="228" height="100" rx="8" class="vol"/>
-  <text x="748" y="630" class="hb">4 Original i SRC</text>
+  <text x="748" y="630" class="hb">4 Original in SRC</text>
   <text x="748" y="650" class="s">file://filserver/…/</text>
   <text x="748" y="668" class="s">Projektöversikt.pptx,</text>
   <text x="748" y="688" class="s">bild 3</text>
@@ -152,17 +152,17 @@
   <line x1="476" y1="660" x2="494" y2="660" class="ar" marker-end="url(#a)"/>
   <line x1="716" y1="660" x2="734" y2="660" class="ar" marker-end="url(#a)"/>
 
-  <text x="24" y="738" class="s">Citat: &lt;source_url&gt; (sida N | bild N | blad "X"). Det är exakt vad docmirror evaluate kontrollerar för varje testfråga.</text>
+  <text x="24" y="738" class="s">Citation: &lt;source_url&gt; (sida N | bild N | blad "X"). This is exactly what docmirror evaluate checks for every test question.</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="764" width="22" height="14" rx="3" class="vol"/>
-  <text x="52" y="776" class="s">fil, katalog</text>
+  <text x="52" y="776" class="s">file, folder</text>
   <rect x="150" y="764" width="22" height="14" rx="3" class="code"/>
-  <text x="178" y="776" class="s">innehåll i .md</text>
+  <text x="178" y="776" class="s">content in .md</text>
   <rect x="290" y="764" width="22" height="14" rx="3" class="rec"/>
-  <text x="318" y="776" class="s">indexpost</text>
+  <text x="318" y="776" class="s">index record</text>
   <rect x="404" y="764" width="22" height="14" rx="3" class="host"/>
-  <text x="432" y="776" class="s">konsument (LLM)</text>
+  <text x="432" y="776" class="s">consumer (LLM)</text>
   <line x1="548" y1="771" x2="588" y2="771" class="ard" marker-end="url(#a)"/>
-  <text x="596" y="776" class="s">refererar till</text>
+  <text x="596" y="776" class="s">refers to</text>
 </svg>
