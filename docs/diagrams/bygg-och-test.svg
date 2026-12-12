@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 800" width="980" height="800" role="img" aria-labelledby="title desc">
-  <title id="title">Bygge, test och release</title>
-  <desc id="desc">Stegen i docker/docmirror.Dockerfile och hur de hänger ihop, profilen dev, samt kontrollkedjan pre-commit, CI, scripts/release-check.sh (steg a till h) och release-agenten.</desc>
+  <title id="title">Build, test and release</title>
+  <desc id="desc">The stages in docker/docmirror.Dockerfile and how they connect, the dev profile, and the check chain pre-commit, CI, scripts/release-check.sh (steps a to h) and the release agent.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -24,22 +24,22 @@
   </style>
   <rect x="0" y="0" width="980" height="800" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">Bygge, test och release</text>
-  <text x="24" y="62" class="st">Allt körs i containrar; värden behöver bara Docker (BuildKit, compose v2) eller Podman</text>
+  <text x="24" y="38" class="t">Build, test and release</text>
+  <text x="24" y="62" class="st">Everything runs in containers; the host only needs Docker (BuildKit, compose v2) or Podman</text>
 
-  <text x="24" y="96" class="lbl">docker/docmirror.Dockerfile – flerstegsbygge (välj steg med --target)</text>
+  <text x="24" y="96" class="lbl">docker/docmirror.Dockerfile – multi-stage build (pick a stage with --target)</text>
 
   <rect x="16" y="110" width="160" height="66" rx="8" class="ext"/>
-  <text x="28" y="130" class="hb">Rust-avbild</text>
+  <text x="28" y="130" class="hb">Rust image</text>
   <text x="28" y="148" class="mc">1.100.1-alpine3.24</text>
-  <text x="28" y="166" class="s">låst digest</text>
+  <text x="28" y="166" class="s">pinned digest</text>
   <line x1="96" y1="176" x2="96" y2="198" class="ar" marker-end="url(#a)"/>
 
   <rect x="16" y="200" width="160" height="90" rx="8" class="mod"/>
   <text x="28" y="220" class="hb">toolchain</text>
   <text x="28" y="238" class="s">rustfmt, clippy, musl</text>
   <text x="28" y="256" class="s">cargo-chef 0.1.78</text>
-  <text x="28" y="274" class="s">bas för dev</text>
+  <text x="28" y="274" class="s">base for dev</text>
 
   <rect x="200" y="110" width="160" height="60" rx="8" class="mod"/>
   <text x="212" y="130" class="hb">about-tool</text>
@@ -48,7 +48,7 @@
 
   <rect x="384" y="110" width="160" height="60" rx="8" class="mod"/>
   <text x="396" y="130" class="hb">licenses</text>
-  <text x="396" y="148" class="s">licenstexter, --fail</text>
+  <text x="396" y="148" class="s">license texts, --fail</text>
   <text x="396" y="164" class="s">(about.toml)</text>
   <line x1="360" y1="140" x2="382" y2="140" class="ar" marker-end="url(#a)"/>
 
@@ -60,11 +60,11 @@
   <rect x="384" y="200" width="160" height="90" rx="8" class="mod"/>
   <text x="396" y="220" class="hb">deps</text>
   <text x="396" y="238" class="s">cook: release,</text>
-  <text x="396" y="256" class="s">clippy, tester</text>
-  <text x="396" y="274" class="s">cachas per recept</text>
+  <text x="396" y="256" class="s">clippy, tests</text>
+  <text x="396" y="274" class="s">cached per recipe</text>
   <line x1="360" y1="240" x2="382" y2="240" class="ar" marker-end="url(#a)"/>
 
-  <!-- Buss från deps -->
+  <!-- Bus from deps -->
   <path d="M544,245 H572" class="ar"/>
   <path d="M572,215 V442" class="ar"/>
   <line x1="572" y1="215" x2="598" y2="215" class="ar" marker-end="url(#a)"/>
@@ -74,8 +74,8 @@
 
   <rect x="600" y="180" width="160" height="70" rx="8" class="mod"/>
   <text x="612" y="200" class="hb">builder</text>
-  <text x="612" y="218" class="s">statisk musl-binär</text>
-  <text x="612" y="236" class="s">kontroll: static</text>
+  <text x="612" y="218" class="s">static musl binary</text>
+  <text x="612" y="236" class="s">check: static</text>
 
   <rect x="600" y="264" width="160" height="60" rx="8" class="mod"/>
   <text x="612" y="284" class="hb">lint</text>
@@ -95,90 +95,90 @@
   <text x="802" y="200" class="hb">runtime (standard)</text>
   <text x="802" y="218" class="s">FROM scratch, ~16 MB</text>
   <text x="802" y="236" class="mc">/docmirror</text>
-  <text x="802" y="254" class="s">config.toml, licenser</text>
+  <text x="802" y="254" class="s">config.toml, licenses</text>
   <text x="802" y="272" class="s">USER 65532</text>
   <text x="802" y="290" class="s">→ docmirror:local</text>
   <line x1="760" y1="215" x2="788" y2="215" class="ar" marker-end="url(#a)"/>
   <path d="M544,140 H877 V178" class="ar" marker-end="url(#a)"/>
 
-  <text x="790" y="334" class="s">lint och test körs av</text>
-  <text x="790" y="352" class="s">pre-commit, CI och</text>
-  <text x="790" y="370" class="s">release-check (steg c)</text>
+  <text x="790" y="334" class="s">lint and test run by</text>
+  <text x="790" y="352" class="s">pre-commit, CI and</text>
+  <text x="790" y="370" class="s">release-check (step c)</text>
 
   <rect x="790" y="412" width="174" height="60" rx="8" class="own"/>
   <text x="802" y="432" class="hb">mock-openai</text>
-  <text x="802" y="450" class="s">FROM scratch, 1,3 MB</text>
-  <text x="802" y="466" class="s">profilen mock</text>
+  <text x="802" y="450" class="s">FROM scratch, 1.3 MB</text>
+  <text x="802" y="466" class="s">profile mock</text>
   <line x1="760" y1="442" x2="788" y2="442" class="ar" marker-end="url(#a)"/>
 
   <line x1="96" y1="290" x2="96" y2="314" class="ar" marker-end="url(#a)"/>
   <rect x="16" y="316" width="344" height="88" rx="8" class="pan"/>
-  <text x="28" y="336" class="hb">Profilen dev (compose)</text>
-  <text x="28" y="354" class="s">toolchain-avbilden med källkoden på /work:</text>
+  <text x="28" y="336" class="hb">Profile dev (compose)</text>
+  <text x="28" y="354" class="s">toolchain image with the source code at /work:</text>
   <text x="28" y="374" class="mc">fmt · lint · test · itest</text>
-  <text x="28" y="394" class="s">cargo-cache i namngivna volymer</text>
+  <text x="28" y="394" class="s">cargo cache in named volumes</text>
 
   <rect x="16" y="418" width="344" height="54" rx="8" class="pan"/>
-  <text x="28" y="438" class="hb">fixtures (profilen dev)</text>
-  <text x="28" y="458" class="s">docker/fixtures.Dockerfile: genererar testkorpusen</text>
+  <text x="28" y="438" class="hb">fixtures (profile dev)</text>
+  <text x="28" y="458" class="s">docker/fixtures.Dockerfile: generates test corpus</text>
 
-  <!-- Kontrollkedja -->
-  <text x="24" y="516" class="lbl">Kontrollkedja från commit till release</text>
+  <!-- Check chain -->
+  <text x="24" y="516" class="lbl">Check chain from commit to release</text>
 
   <rect x="16" y="530" width="220" height="182" rx="8" class="host"/>
   <text x="28" y="552" class="hb">pre-commit</text>
   <text x="28" y="572" class="mc">.githooks/pre-commit</text>
   <text x="28" y="592" class="s">docker build --target</text>
-  <text x="28" y="610" class="s">lint och test</text>
-  <text x="28" y="630" class="s">hoppas över om bara</text>
-  <text x="28" y="648" class="s">docs/ eller *.md ändrats</text>
-  <text x="28" y="668" class="s">aktivera: core.hooksPath</text>
+  <text x="28" y="610" class="s">lint and test</text>
+  <text x="28" y="630" class="s">skipped if only</text>
+  <text x="28" y="648" class="s">docs/ or *.md changed</text>
+  <text x="28" y="668" class="s">enable: core.hooksPath</text>
 
   <rect x="256" y="530" width="220" height="182" rx="8" class="host"/>
   <text x="268" y="552" class="hb">CI (GitHub Actions)</text>
   <text x="268" y="572" class="mc">.github/workflows/ci.yml</text>
-  <text x="268" y="592" class="s">push och pull request</text>
+  <text x="268" y="592" class="s">push and pull request</text>
   <text x="268" y="610" class="s">--target lint, test,</text>
-  <text x="268" y="630" class="s">runtime + röktest:</text>
+  <text x="268" y="630" class="s">runtime + smoke test:</text>
   <text x="268" y="648" class="mc">--help, healthcheck</text>
   <text x="268" y="668" class="s">cache type=gha</text>
 
   <rect x="496" y="530" width="240" height="182" rx="8" class="host"/>
   <text x="508" y="552" class="hb">scripts/release-check.sh</text>
-  <text x="508" y="572" class="s">a  git: ren kopia, Cargo.lock</text>
-  <text x="508" y="590" class="s">b  compose config, 6 profiler</text>
-  <text x="508" y="608" class="s">c  build + avbildskontroller</text>
+  <text x="508" y="572" class="s">a  git: clean tree, Cargo.lock</text>
+  <text x="508" y="590" class="s">b  compose config, 6 profiles</text>
+  <text x="508" y="608" class="s">c  build + image checks</text>
   <text x="508" y="626" class="s">d  itest + itest-mock</text>
   <text x="508" y="644" class="s">e  e2e cpu (evaluate 1.0)</text>
-  <text x="508" y="662" class="s">f  e2e mock: ok och broken</text>
-  <text x="508" y="680" class="s">g  svg-worker-bygge (val)</text>
-  <text x="508" y="698" class="s">h  GPU-tester (--gpu)</text>
+  <text x="508" y="662" class="s">f  e2e mock: ok and broken</text>
+  <text x="508" y="680" class="s">g  svg-worker build (opt)</text>
+  <text x="508" y="698" class="s">h  GPU tests (--gpu)</text>
 
   <rect x="756" y="530" width="208" height="182" rx="8" class="host"/>
-  <text x="768" y="552" class="hb">release-agenten</text>
+  <text x="768" y="552" class="hb">release agent</text>
   <text x="768" y="572" class="mc">.claude/agents/release.md</text>
-  <text x="768" y="592" class="s">kör release-check</text>
-  <text x="768" y="610" class="s">kontrollerar version</text>
-  <text x="768" y="630" class="s">och CHANGELOG.md</text>
-  <text x="768" y="648" class="s">tagg v&lt;version&gt; och</text>
-  <text x="768" y="668" class="s">GitHub-release (gh)</text>
-  <text x="768" y="688" class="s">släpper aldrig vid rött</text>
+  <text x="768" y="592" class="s">runs release-check</text>
+  <text x="768" y="610" class="s">checks version</text>
+  <text x="768" y="630" class="s">and CHANGELOG.md</text>
+  <text x="768" y="648" class="s">tag v&lt;version&gt; and</text>
+  <text x="768" y="668" class="s">GitHub release (gh)</text>
+  <text x="768" y="688" class="s">never releases on red</text>
 
   <line x1="236" y1="600" x2="254" y2="600" class="ar" marker-end="url(#a)"/>
   <line x1="476" y1="600" x2="494" y2="600" class="ar" marker-end="url(#a)"/>
   <line x1="736" y1="600" x2="754" y2="600" class="ar" marker-end="url(#a)"/>
 
-  <text x="24" y="740" class="s">release-check stannar vid första fel och skriver &lt;tmp&gt;/release-check-summary.md; --update-reports kopierar rapporterna till reports/</text>
+  <text x="24" y="740" class="s">release-check stops at the first failure and writes &lt;tmp&gt;/release-check-summary.md; --update-reports copies the reports to reports/</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="766" width="22" height="14" rx="3" class="mod"/>
-  <text x="52" y="778" class="s">byggsteg</text>
+  <text x="52" y="778" class="s">build stage</text>
   <rect x="134" y="766" width="22" height="14" rx="3" class="own"/>
-  <text x="162" y="778" class="s">färdig avbild</text>
+  <text x="162" y="778" class="s">final image</text>
   <rect x="268" y="766" width="22" height="14" rx="3" class="ext"/>
-  <text x="296" y="778" class="s">tredjepartsavbild</text>
+  <text x="296" y="778" class="s">third-party image</text>
   <rect x="428" y="766" width="22" height="14" rx="3" class="pan"/>
-  <text x="456" y="778" class="s">compose-tjänst</text>
+  <text x="456" y="778" class="s">compose service</text>
   <rect x="574" y="766" width="22" height="14" rx="3" class="host"/>
-  <text x="602" y="778" class="s">kontroll, automatisering</text>
+  <text x="602" y="778" class="s">check, automation</text>
 </svg>
