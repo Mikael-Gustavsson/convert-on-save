@@ -1,12 +1,12 @@
-# Kodkonventioner
+# Coding conventions
 
-Syfte: regler för all kod i repot. Beroendelistan med motiveringar står i [crates/docmirror/docs/crates.md](../../crates/docmirror/docs/crates.md).
+Purpose: rules for all code in the repo. The dependency list with rationales is in [crates/docmirror/docs/crates.md](../../crates/docmirror/docs/crates.md).
 
-- `cargo fmt`, `cargo clippy --all-targets -- -D warnings` och `cargo test` ska vara gröna före varje commit (pre-commit-hooken och CI kör dem i container).
-- Workspace-lints i `Cargo.toml`: `unsafe_code = "forbid"`, `clippy::unwrap_used` m.fl. Ingen `unsafe` utan motivering och beslut.
-- **Inga nya crates utan motivering** i commit-meddelandet. Riktlinjer: `tokio`, `reqwest` (bara `rustls`), `clap`, `serde`/`serde_json`, `toml`, `sha2`, `quick-xml`, `image`, `unicode-normalization`, `getrandom`/`rand`, `tracing`, `resvg`. Inte `serde_yaml` (arkiverat), inga OpenSSL-beroenden.
-- `Cargo.lock` checkas in; alla byggen körs med `--locked`. Tredjepartsavbilder låses med tagg + digest.
-- **All kod och alla identifierare på engelska; dokumentation och kommentarer på svenska.** Fel- och loggmeddelanden på engelska.
-- `anyhow` i binär-/kommandolagret, `thiserror` för typade fel i biblioteksmoduler, `tracing` för loggning (JSON-rader till stdout och `/state/logs/`).
-- Nya beteenden har tester; krav-ID (t.ex. `FR-12`) står i testnamnet eller en kommentar. Docling och `svg-worker` mockas (t.ex. `wiremock`) med fixtures från `tests/fixtures/docling-responses/`.
-- Testdata är syntetisk. Filnamn som bara skiljer i skiftläge eller NFC/NFD skapas i testerna inne i Linux-containern (de kan inte checkas ut på Windows).
+- `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` must be green before every commit (the pre-commit hook and CI run them in a container).
+- Workspace lints in `Cargo.toml`: `unsafe_code = "forbid"`, `clippy::unwrap_used` and others. No `unsafe` without a rationale and a decision.
+- **No new crates without a rationale** in the commit message. Guidelines: `tokio`, `reqwest` (only `rustls`), `clap`, `serde`/`serde_json`, `toml`, `sha2`, `quick-xml`, `image`, `unicode-normalization`, `getrandom`/`rand`, `tracing`, `resvg`. Not `serde_yaml` (archived), no OpenSSL dependencies.
+- `Cargo.lock` is checked in; all builds run with `--locked`. Third-party images are locked with tag + digest.
+- **All code, identifiers and user-facing documentation in English** (decision [0122](../beslut/0122-dokumentation-pa-engelska.md)); agent instructions, decisions and code comments may be in Swedish. Error and log messages in English.
+- `anyhow` in the binary/command layer, `thiserror` for typed errors in library modules, `tracing` for logging (JSON lines to stdout and `/state/logs/`).
+- New behaviour has tests; the requirement ID (e.g. `FR-12`) is in the test name or a comment. Docling and `svg-worker` are mocked (e.g. `wiremock`) with fixtures from `tests/fixtures/docling-responses/`.
+- Test data is synthetic. File names that differ only in case or NFC/NFD are created in the tests inside the Linux container (they cannot be checked out on Windows).
