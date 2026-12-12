@@ -1,45 +1,45 @@
-# Öppna frågor
+# Open questions
 
-Syfte: allt som ännu inte är verifierat eller beslutat, grupperat efter vad som krävs för att stänga frågan. Ursprunget (arbetspaket eller Steg 0) står i punkten eller inom parentes. En stängd fråga tas bort här och blir vid behov ett beslut i [docs/beslut/](beslut/README.md).
+Purpose: everything that is not yet verified or decided, grouped by what is required to close the question. The origin (work package or step 0) is given in the item or in parentheses. A closed question is removed here and, if needed, becomes a decision in [docs/beslut/](beslut/README.md).
 
-## Kräver GPU-maskin
+## Requires a GPU machine
 
-- transformers-version i `vllm/vllm-openai:v0.35.0` (kräver ≥ 5.23.0 för Granite Docling V2); kontrolleras på GPU-maskin. *(Steg 0)*
-- WP6, bara på GPU (`scripts/release-check.sh --gpu`): `gpu_live_granite`, att `granite-vlm` startar med skriptet (500m och 2b, offline med låst revision), `--gpu-memory-utilization` för 500m och 2b tillsammans med `svg-worker`, att vLLM v0.35.0 godtar `mm_processor_kwargs.fine_route` från docling, VLM-tider per sida och svensk kvalitet på `skannat-avtal.pdf`.
-- WP7, bara på GPU: `gpu_live_svg`, att `svg-worker` startar (patchad processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline med låst revision) och svarar med giltig SVG på korpusens diagram vid temperatur 0 och 0,3 (Steg 0 punkt 5); `SVG_GPU_MEMORY_UTILIZATION` 0,55 tillsammans med `granite-vlm`; tid per SVG och hur ofta `max_tokens` 30000 eller `max_svg_bytes` 1 MiB slår i; om `top_k: 0` godtas av vLLM 0.33.0 (referensklienten skickar det).
-- WP8, bara på GPU: `evaluate` i profilen `gpu` med riktiga modeller (andel bildtext som `<text>` i Unlimited-SVG:s utdata, SVG-storlekar, VLM-tider per sida, 500M mot 2B), och manuella iakttagelser i rapporten. `resvg` renderar inte text i `FROM scratch` (inga typsnitt); vill man se texten i PNG:erna kan rapporten köras med `--no-convert` i en avbild med typsnitt.
-- GPU-minnesfördelningen: `--gpu-memory-utilization` 0,30 (`granite-vlm`) och 0,55 (`svg-worker`) är preliminära ([0011](beslut/0011-gpu-minne-preliminart.md), Steg 0 punkt 2).
-- WP11.2, bara på GPU (`gpu_live_sleep`, `scripts/release-check.sh --gpu` startar med `MODEL_GATE=vllm-sleep`): att `granite-vlm` (vLLM 0.35.0 med MTP och `--api-server-count 2`) och `svg-worker` (vLLM 0.33.0, patchad) startar och sover med `--enable-sleep-mode`, väckningstiden, och att `/v1/models` svarar under sömn ([0120](beslut/0120-modellgrind-vllm-somn.md)). Fel rapporteras som buggar; standard är `MODEL_GATE=none`.
+- transformers version in `vllm/vllm-openai:v0.35.0` (requires ≥ 5.23.0 for Granite Docling V2); to be checked on a GPU machine. *(Step 0)*
+- WP6, GPU only (`scripts/release-check.sh --gpu`): `gpu_live_granite`, that `granite-vlm` starts with the script (500m and 2b, offline with pinned revision), `--gpu-memory-utilization` for 500m and 2b together with `svg-worker`, that vLLM v0.35.0 accepts `mm_processor_kwargs.fine_route` from docling, VLM times per page and Swedish quality on `skannat-avtal.pdf`.
+- WP7, GPU only: `gpu_live_svg`, that `svg-worker` starts (patched processor, cuDNN 9.24 via `LD_LIBRARY_PATH`, `--compilation-config`, offline with pinned revision) and responds with valid SVG on the corpus's diagrams at temperature 0 and 0.3 (step 0 item 5); `SVG_GPU_MEMORY_UTILIZATION` 0.55 together with `granite-vlm`; time per SVG and how often `max_tokens` 30000 or `max_svg_bytes` 1 MiB is hit; whether `top_k: 0` is accepted by vLLM 0.33.0 (the reference client sends it).
+- WP8, GPU only: `evaluate` in the profile `gpu` with real models (share of image text as `<text>` in Unlimited-SVG's output, SVG sizes, VLM times per page, 500M versus 2B), and manual observations in the report. `resvg` does not render text in `FROM scratch` (no fonts); if you want to see the text in the PNGs, the report can be run with `--no-convert` in an image with fonts.
+- The GPU memory split: `--gpu-memory-utilization` 0.30 (`granite-vlm`) and 0.55 (`svg-worker`) are preliminary ([0011](beslut/0011-gpu-minne-preliminart.md), step 0 item 2).
+- WP11.2, GPU only (`gpu_live_sleep`, `scripts/release-check.sh --gpu` starts with `MODEL_GATE=vllm-sleep`): that `granite-vlm` (vLLM 0.35.0 with MTP and `--api-server-count 2`) and `svg-worker` (vLLM 0.33.0, patched) start and sleep with `--enable-sleep-mode`, the wake-up time, and that `/v1/models` responds during sleep ([0120](beslut/0120-modellgrind-vllm-somn.md)). Errors are reported as bugs; the default is `MODEL_GATE=none`.
 
-## Modellkvalitet och OCR
+## Model quality and OCR
 
-- Svensk kvalitet i Granite Docling V2 (svenska saknas i modellkortets språklista). *(Steg 0)*
-- Om `ocr_lang = "swe+eng"` fungerar i docling-rs (bara `swe` är verifierat). *(Steg 0)*
-- Klassificeringens tröskelvärden (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) är kalibrerade på fyra syntetiska bilder; utvärderingen (WP8) ska pröva dem på verkliga foton, JPEG-diagram och skannade sidor. *(WP7)*
+- Swedish quality in Granite Docling V2 (Swedish is missing from the model card's language list). *(Step 0)*
+- Whether `ocr_lang = "swe+eng"` works in docling-rs (only `swe` is verified). *(Step 0)*
+- The classification thresholds (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) are calibrated on four synthetic images; the evaluation (WP8) is to test them on real photos, JPEG diagrams and scanned pages. *(WP7)*
 
-## CPU-modeller (WP10)
+## CPU models (WP10)
 
-- Granite 2B på CPU är inte körd genom docling (bara direkt i Steg 0).
-- `granite-cpu-vllm` är startad i Steg 0 men inte körd genom docmirror.
-- SVG-kvaliteten på CPU är bara prövad på organisationsschemat.
+- Granite 2B on CPU has not been run through docling (only directly in step 0).
+- `granite-cpu-vllm` was started in step 0 but not run through docmirror.
+- The SVG quality on CPU has only been tried on the org chart.
 
-## Fjärrmotorer
+## Remote engines
 
-- Profilen `remote` är testad mot TLS-mockar, inte mot en riktig fjärrtjänst *(WP10)*.
+- The profile `remote` is tested against TLS mocks, not against a real remote service *(WP10)*.
 
-## Docling-backends
+## Docling backends
 
-- `py`-backenden är testad mot mock och compat-fixturen, inte mot en körande `docling-serve` (profilen `docling-py`); särskilt `ocr_lang` (Tesseract-kod `swe` mot BCP-47 `sv`) och VLM-preset behöver verifieras. *(WP5)*
+- The `py` backend is tested against the mock and the compat fixture, not against a running `docling-serve` (the profile `docling-py`); in particular `ocr_lang` (Tesseract code `swe` versus BCP-47 `sv`) and the VLM preset need verification. *(WP5)*
 
-## Bevakning (WP11)
+## Watching (WP11)
 
-- 11.2 är implementerat men inte verifierat på GPU (se "Kräver GPU-maskin"); 11.4 är struken (beslut 0119). `docmirror-watch` i `gpu` beror fortfarande på att modelltjänsterna är friska vid start.
-- Kostnaden för polling över SMB/NFS på stora träd är inte uppmätt.
-- inotify på overlay är bara provat i containern med namngiven volym.
-- **Inget lås mellan `watch` och `convert`.** Körs `convert` medan `watch` arbetar mot samma `DST` och `state` kan `docmirror check` se assets utan post tills nästa pass har städat (sett 2026-12-12 med `deploy/compose.yaml`). En exklusiv låsfil i `state_dir` (`std::fs::File::try_lock`) vore rättningen, men låsning genom Docker Desktops bind-monteringar på Windows och macOS är inte prövad. Tills vidare säger snabbstarten att bevakningen ska stoppas före `convert`.
+- 11.2 is implemented but not verified on GPU (see "Requires a GPU machine"); 11.4 is withdrawn (decision 0119). `docmirror-watch` in `gpu` still depends on the model services being healthy at start.
+- The cost of polling over SMB/NFS on large trees is not measured.
+- inotify on overlay has only been tried in the container with a named volume.
+- **No lock between `watch` and `convert`.** If `convert` runs while `watch` is working against the same `DST` and `state`, `docmirror check` can see assets without an entry until the next pass has cleaned up (seen 2026-12-12 with `deploy/compose.yaml`). An exclusive lock file in `state_dir` (`std::fs::File::try_lock`) would be the fix, but locking through Docker Desktop's bind mounts on Windows and macOS has not been tested. For now the quick start says that watching must be stopped before `convert`.
 
-## Leverans (beslut 0121)
+## Delivery (decision 0121)
 
-- Avbilderna byggs bara för `linux/amd64`; arm64 kräver att `docling-rs-serve` finns för arm64 och att torch-hjulen i CPU-avbilderna låses även för aarch64.
-- Paketen på ghcr.io kan bli privata vid första publiceringen; synligheten ändras för hand (arbetsflödet varnar).
-- Den fristående stacken är provad med Docker Desktop på Windows och i GitHub Actions (Ubuntu), inte med Podman eller på macOS.
+- The images are built only for `linux/amd64`; arm64 requires `docling-rs-serve` to exist for arm64 and the torch wheels in the CPU images to be pinned for aarch64 as well.
+- The packages on ghcr.io may become private at the first publication; the visibility is changed by hand (the workflow warns).
+- The standalone stack has been tried with Docker Desktop on Windows and in GitHub Actions (Ubuntu), not with Podman or on macOS.
