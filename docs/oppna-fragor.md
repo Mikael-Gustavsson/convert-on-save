@@ -36,3 +36,10 @@ Syfte: allt som ännu inte är verifierat eller beslutat, grupperat efter vad so
 - 11.2 är implementerat men inte verifierat på GPU (se "Kräver GPU-maskin"); 11.4 är struken (beslut 0119). `docmirror-watch` i `gpu` beror fortfarande på att modelltjänsterna är friska vid start.
 - Kostnaden för polling över SMB/NFS på stora träd är inte uppmätt.
 - inotify på overlay är bara provat i containern med namngiven volym.
+- **Inget lås mellan `watch` och `convert`.** Körs `convert` medan `watch` arbetar mot samma `DST` och `state` kan `docmirror check` se assets utan post tills nästa pass har städat (sett 2026-12-12 med `deploy/compose.yaml`). En exklusiv låsfil i `state_dir` (`std::fs::File::try_lock`) vore rättningen, men låsning genom Docker Desktops bind-monteringar på Windows och macOS är inte prövad. Tills vidare säger snabbstarten att bevakningen ska stoppas före `convert`.
+
+## Leverans (beslut 0121)
+
+- Avbilderna byggs bara för `linux/amd64`; arm64 kräver att `docling-rs-serve` finns för arm64 och att torch-hjulen i CPU-avbilderna låses även för aarch64.
+- Paketen på ghcr.io kan bli privata vid första publiceringen; synligheten ändras för hand (arbetsflödet varnar).
+- Den fristående stacken är provad med Docker Desktop på Windows och i GitHub Actions (Ubuntu), inte med Podman eller på macOS.

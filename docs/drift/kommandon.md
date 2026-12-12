@@ -31,7 +31,7 @@ GRANITE_MODEL=2b docker compose --profile gpu run --rm docmirror evaluate /src /
 docker compose --profile cpu run --rm docmirror-cpu evaluate /src /dst --no-convert   # bara analys
 
 
-# Bevakning (WP11): långlivad tjänst i stället för nattlig timer (README, "Drift")
+# Bevakning (WP11): långlivad tjänst i stället för nattlig timer (docs/drift/bevakning.md)
 docker compose --profile cpu up -d docmirror-watch-cpu            # gpu: docmirror-watch, mock: docmirror-watch-mock
 docker compose --profile cpu run --rm docmirror-cpu watch /src /dst [--poll-interval SECS] [--settle SECS] [--events auto|on|off] [--no-prune] [--discard-journal]
 docker compose --profile cpu exec docmirror-watch-cpu /docmirror healthcheck --watch

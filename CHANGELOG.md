@@ -8,6 +8,56 @@ separat med `schema` i `_meta`-posten.
 
 ## [Ej släppt]
 
+## [0.1.1] - 2026-12-12
+
+Leveransversion: `docmirror` går att köra utan att klona repot. Programmet är oförändrat
+sedan 0.1.0; det nya är avbilderna på ghcr.io, en fristående compose-fil och
+användardokumentationen (beslut 0121).
+
+### Tillagt
+
+- **Avbilder på ghcr.io** (`linux/amd64`): `ghcr.io/mikael-gustavsson/docmirror`,
+  `docmirror-granite-cpu` och `docmirror-svg-cpu`, med taggarna `<version>`,
+  `<major>.<minor>` och `latest`. De publiceras av det nya arbetsflödet
+  `.github/workflows/release.yml` när en release publiceras.
+- **`deploy/compose.yaml`**: fristående stack för användare, utan `build:` och
+  utvecklingstjänster. `docmirror watch` och `docling` startar med `docker compose up -d`.
+  Granite Docling V2 och Unlimited-SVG på CPU är tilläggsprofilerna `vlm` och `svg`, och
+  `fetch-models` hämtar bara de modeller som behövs (`FETCH_MODELS`). `/state` är en
+  katalog (`STATE_PATH`), och användaren sätts med `DOCMIRROR_UID`/`DOCMIRROR_GID`.
+- **`deploy/env.example`** med färdiga lägen och **`deploy/README.md`**, en snabbstart för
+  Linux, macOS och Windows.
+- **Releasens filer:** `compose.yaml` (egna avbilder låsta med digest), `env.example`,
+  `QUICKSTART.md` och `docmirror-demo.tar.gz` (testkorpusen). Arbetsflödet röktestar
+  stacken med de publicerade avbilderna innan filerna laddas upp.
+- **`scripts/release-check.sh` steg k (`deploy`)**: den fristående stacken i en tom
+  katalog med den lokalt byggda avbilden. Kontrollerar versionstaggarna, `config` för
+  alla lägen, att bevakningen blir frisk, invarianterna, en sökning och att en andra
+  körning konverterar 0 filer.
+- `docs/drift/bevakning.md` (drift med `watch` och `convert`, tidigare i README).
+
+### Ändrat
+
+- **README** är nu en landningssida för användare: kom igång från releasen, hur det
+  fungerar, utdata, kända begränsningar och en dokumentationskarta. Profiler, uppmätta
+  CPU-tider, fjärrmotorer, konfiguration, körning från källkod och utvärdering är
+  flyttade till `docs/drift/` och `docs/utveckling/`.
+- Release-agenten skriver anteckningarna för användare ("Kör den här versionen" först),
+  väntar på arbetsflödet och kontrollerar att avbilderna går att hämta anonymt.
+- Repot är publikt.
+
+### Rättat
+
+- README påstod under Kända begränsningar att det inte fanns någon realtidsuppdatering
+  (inotify), och punkten "Fel." i bevakningsavsnittet var avklippt.
+
+### Kända begränsningar
+
+- `convert` och `watch` mot samma `DST` får inte köras samtidigt (inget lås ännu).
+  Snabbstarten säger att bevakningen ska stoppas först.
+- Avbilderna finns bara för `linux/amd64`; `docling-rs-serve` saknar arm64.
+- GPU-stacken publiceras inte och kräver en klon. Den är fortfarande inte körd på GPU.
+
 ## [0.1.0] - 2026-12-12
 
 Första versionen (PoC): ett skrivskyddat källträd speglas till Markdown med SVG-bilder och
@@ -128,5 +178,6 @@ GPU, på CPU eller på en fjärrmaskin. Verifierad på CPU och mot mockar; GPU-d
 - vLLM:s sömnläge (`MODEL_GATE=vllm-sleep`, WP11.2) är bara verifierat mot mockar;
   `gpu_live_sleep` är öppet. Standard är `MODEL_GATE=none`.
 
-[Ej släppt]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.0...HEAD
+[Ej släppt]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Mikael-Gustavsson/convert-on-save/releases/tag/v0.1.0

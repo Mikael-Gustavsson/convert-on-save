@@ -211,7 +211,7 @@ internt.
 
 Mer: [steg0-cpu-runners.md](steg0-cpu-runners.md),
 [beslut/ (WP10)](beslut/README.md),
-[README, Utan GPU](../README.md#utan-gpu-modellerna-på-cpu).
+[profiler.md, Modellerna på CPU](drift/profiler.md#modellerna-på-cpu-uppmätta-tider).
 
 ## Utdatakontraktet
 
@@ -242,10 +242,13 @@ separat), `builder` (statisk binär), `lint`, `test`, `about-tool` och `licenses
 
 Kontrollerna körs i tre lager: pre-commit-hooken bygger `lint` och `test`, CI bygger
 `lint`, `test` och `runtime` med röktest, och
-[`scripts/release-check.sh`](../scripts/release-check.sh) kör stegen a–h (git, compose,
-bygge, integrationstester, end-to-end i `cpu` och `mock`, valfritt svg-worker och GPU).
+[`scripts/release-check.sh`](../scripts/release-check.sh) kör stegen a–k (git, compose,
+bygge, integrationstester, end-to-end i `cpu` och `mock`, valfritt svg-worker, GPU, CPU-modeller och bevakning, och den fristående användarstacken).
 Release-agenten ([`.claude/agents/release.md`](../.claude/agents/release.md)) kör
-skriptet och skapar tagg och GitHub-release bara om allt är grönt.
+skriptet och skapar tagg och GitHub-release bara om allt är grönt. När releasen publiceras
+bygger [`release.yml`](../.github/workflows/release.yml) avbilderna, publicerar dem på ghcr.io,
+röktestar [`deploy/compose.yaml`](../deploy/compose.yaml) med dem och laddar upp användarfilerna
+([0121](beslut/0121-leverans-ghcr-och-fristaende-compose.md)).
 
 Mer: [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md),
 [specifikation.md, Bygge](../specifikation.md#bygge-och-utvecklingsmiljö).
@@ -254,7 +257,7 @@ Mer: [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md),
 
 ![Compose-profiler och vilka tjänster de startar](diagrams/profiler.svg)
 
-Kommandona per profil står i [README](../README.md#profiler).
+Kommandona per profil står i [drift/kommandon.md](drift/kommandon.md); användarens fristående stack i [deploy/compose.yaml](../deploy/compose.yaml).
 
 Bevakningstjänsterna (WP11) finns i profilerna `gpu` (`docmirror-watch`), `cpu`
 (`docmirror-watch-cpu`), `cpu-vlm`/`cpu-vlm-vllm` (`docmirror-watch-cpu-vlm`) och `mock`

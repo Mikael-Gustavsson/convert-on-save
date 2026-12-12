@@ -1,6 +1,6 @@
 ---
 name: release
-description: Släpper en ny version av docmirror. Kör scripts/release-check.sh, kontrollerar version, tagg och CHANGELOG.md, skapar annoterad tagg v<version> och GitHub-release med gh. Släpper aldrig om något steg är rött. Använd när användaren ber om en release, tagg eller GitHub-release.
+description: Släpper en ny version av docmirror. Kör scripts/release-check.sh, kontrollerar version, tagg och CHANGELOG.md, skapar annoterad tagg v<version> och GitHub-release med gh, och följer arbetsflödet som publicerar avbilderna på ghcr.io och användarfilerna. Släpper aldrig om något steg är rött. Använd när användaren ber om en release, tagg eller GitHub-release.
 tools: Bash, Read, Grep, Glob, Edit
 model: inherit
 ---
@@ -18,20 +18,26 @@ Du släpper versionen som står i workspacen, eller stoppar och förklarar varf�
 
 ## Gång
 
-1. **Förutsättningar.** Grenen är `main`, arbetskopian ren, `git fetch origin --tags`, `main` ligger inte efter eller har divergerat från `origin/main` (`git status -sb`), `gh auth status` lyckas.
+1. **Förutsättningar.** Grenen är `main`, arbetskopian ren, `git fetch origin --tags`, `main` ligger inte efter eller har divergerat från `origin/main` (`git status -sb`), `gh auth status` lyckas, och repot är publikt (`gh repo view --json visibility` ger `PUBLIC`).
 2. **Version.** Ur `[workspace.package]` i rot-`Cargo.toml`. Taggen `v<version>` får inte finnas lokalt (`git rev-parse -q --verify refs/tags/v<version>`), på remoten (`git ls-remote --tags origin v<version>`) eller som release (`gh release view v<version>`). Finns den: stoppa och föreslå en versionshöjning som användaren beslutar om.
-3. **Release-kontrollen.** `scripts/release-check.sh` utan `--allow-dirty` (10–30 min), med `--gpu` om maskinen har NVIDIA-GPU. Läs `<tmp>/release-check-summary.md`. Stegen a–f ska vara `PASS`. Stegen g–j får vara `skipped` om flaggan inte gavs, men varje steg som körts ska vara `PASS`. Annars: rapportera stegets namn, felet och loggsökvägen.
+3. **Release-kontrollen.** `scripts/release-check.sh` utan `--allow-dirty` (10–30 min), med `--gpu` om maskinen har NVIDIA-GPU. Läs `<tmp>/release-check-summary.md`. Stegen a–f och k ska vara `PASS`. Stegen g–j får vara `skipped` om flaggan inte gavs, men varje steg som körts ska vara `PASS`. Annars: rapportera stegets namn, felet och loggsökvägen.
 4. **CHANGELOG.md.** Det ska finnas `## [<version>] - <datum>` (Keep a Changelog, svenska). Saknas den: generera posten ur `git log <förra taggen>..HEAD`, grupperad per arbetspaket (`WPn (#issue)` ur `Closes`/`Refs`) med `Tillagt`/`Ändrat`/`Rättat`/`Kända begränsningar`, och uppdatera jämförelselänkarna. Commita bara `CHANGELOG.md` (`Ändringslogg för <version>`), pusha med `git push origin main` och kör om steg 3.
 5. **Tagg.** `git tag -a v<version> -m "docmirror <version>"` på den HEAD som kontrollen godkände, och sedan `git push origin v<version>`.
-6. **GitHub-release.** Skriv anteckningarna till en temporärfil utanför repot och kör `gh release create v<version> --verify-tag --title "docmirror <version>" --notes-file <fil>`. Anteckningarna skrivs på svenska och innehåller:
-   - versionens avsnitt ur `CHANGELOG.md`
-   - sammanfattningstabellen med steg, status och tid, plus commit, datum och vilka steg som hoppades över
-   - kända begränsningar: avsnittet "Kräver GPU-maskin" och övriga öppna frågor i korthet ur `docs/oppna-fragor.md`
-   - länkar på taggen till `reports/eval-*.md`, `README.md` och `CHANGELOG.md`
+6. **GitHub-release.** Skriv anteckningarna till en temporärfil utanför repot och kör `gh release create v<version> --verify-tag --title "docmirror <version>" --notes-file <fil>`. Anteckningarna skrivs på svenska, för en **användare** som ska köra versionen, i den här ordningen:
+   1. En mening om vad `docmirror` är.
+   2. `## Kör den här versionen`: kodblocket ur "Kom igång" i `README.md` (curl av `compose.yaml`, `env.example`, `docmirror-demo.tar.gz`, `docker compose up -d`, sökningen), en länk till `QUICKSTART.md` bland filerna nedan för Windows och egna dokument, och avbilderna `ghcr.io/mikael-gustavsson/docmirror:<version>`, `…/docmirror-granite-cpu:<version>`, `…/docmirror-svg-cpu:<version>`.
+   3. `## Nytt` med versionens avsnitt ur `CHANGELOG.md`.
+   4. `## Kända begränsningar`: avsnittet "Kräver GPU-maskin" och övriga öppna frågor i korthet ur `docs/oppna-fragor.md`.
+   5. `## Release-kontroll`: sammanfattningstabellen med steg, status och tid, plus commit, datum och vilka steg som hoppades över.
+   6. Länkar på taggen till `reports/eval-*.md`, `README.md` och `CHANGELOG.md`.
 
-   Bifoga inga binärer.
-7. **Kontroll.** Kör `gh release view v<version>` och `git ls-remote --tags origin v<version>`.
+   Ladda inte upp några filer själv. Arbetsflödet `.github/workflows/release.yml` startar när releasen publiceras, bygger och publicerar avbilderna, röktestar den fristående stacken och laddar upp `compose.yaml` (med digest), `env.example`, `QUICKSTART.md` och `docmirror-demo.tar.gz`. Det lägger också till avsnittet `## Avbilder` med digesterna i anteckningarna ([beslut 0121](../../docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md)).
+7. **Leveransen.** Vänta på arbetsflödet: `gh run list --workflow release.yml -L 1 --json databaseId,headBranch,status`, sedan `gh run watch <id> --exit-status` (cirka 15–30 min). Misslyckas det: ta inte bort releasen eller taggen. Rapportera jobbet och felet; när orsaken är rättad på `main` i en ny version, eller om felet var tillfälligt, kör `gh workflow run release.yml -f tag=v<version>`.
+8. **Kontroll.**
+   - `gh release view v<version> --json assets --jq '.assets[].name'` listar de fyra filerna, och anteckningarna har `## Avbilder`.
+   - `git ls-remote --tags origin v<version>`.
+   - Avbilderna går att hämta anonymt. För varje `docmirror`, `docmirror-granite-cpu`, `docmirror-svg-cpu`: hämta en token med `curl -fsS "https://ghcr.io/token?scope=repository:mikael-gustavsson/<avbild>:pull"` och sedan `curl -fsS -o /dev/null -H "Authorization: Bearer <token>" -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" https://ghcr.io/v2/mikael-gustavsson/<avbild>/manifests/<version>`. Misslyckas det: be användaren göra paketet publikt (GitHub → Packages → paketet → Package settings → Change visibility). Det finns inget API för det.
 
 ## Rapport
 
-Rapportera version, tagg och kort SHA, resultat och tid för varje steg, om `CHANGELOG.md` genererades, länken till releasen och vad som hoppades över. Om du stoppade: säg vid vilket steg, varför och vad användaren behöver göra.
+Rapportera version, tagg och kort SHA, resultat och tid för varje steg, om `CHANGELOG.md` genererades, länken till releasen, arbetsflödets resultat, om avbilderna är publika, och vad som hoppades över. Om du stoppade: säg vid vilket steg, varför och vad användaren behöver göra.

@@ -1,0 +1,204 @@
+# Leverans av en release (beslut 0121): bygger och publicerar avbilderna på ghcr.io,
+# låser dem med digest i deploy/compose.yaml, röktestar den fristående stacken med de
+# publicerade avbilderna och laddar upp användarfilerna till GitHub-releasen.
+#
+# Startas när release-agenten publicerar en release (gh release create), eller för hand:
+#   gh workflow run release.yml -f tag=v0.1.1
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Befintlig tagg, t.ex. v0.1.1"
+        required: true
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  REGISTRY: ghcr.io/mikael-gustavsson
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      minor: ${{ steps.v.outputs.minor }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - id: v
+        name: tagg, Cargo.toml och deploy/compose.yaml stämmer
+        run: |
+          version="${TAG#v}"
+          cargo_version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "$version" = "$cargo_version" ] || { echo "::error::tag $TAG does not match Cargo.toml $cargo_version"; exit 1; }
+          for img in docmirror docmirror-granite-cpu docmirror-svg-cpu; do
+            grep -q "$REGISTRY/$img:$version}" deploy/compose.yaml \
+              || { echo "::error::deploy/compose.yaml does not reference $img:$version"; exit 1; }
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: image ${{ matrix.name }}
+    needs: version
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: docmirror
+            context: .
+            file: docker/docmirror.Dockerfile
+            description: "docmirror: speglar ett källträd till sökbar Markdown (FROM scratch, statisk binär)"
+          - name: docmirror-granite-cpu
+            context: docker
+            file: docker/granite-cpu.Dockerfile
+            description: "Granite Docling V2 på CPU bakom ett OpenAI-kompatibelt API, för docmirror"
+          - name: docmirror-svg-cpu
+            context: docker
+            file: docker/svg-cpu.Dockerfile
+            description: "Unlimited-SVG på CPU bakom ett OpenAI-kompatibelt API, för docmirror"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ env.REGISTRY }}/${{ matrix.name }}
+          tags: |
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=${{ needs.version.outputs.minor }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.licenses=MIT
+          annotations: |
+            org.opencontainers.image.description=${{ matrix.description }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}
+          cache-to: type=gha,scope=release-${{ matrix.name }},mode=max
+
+  assets:
+    name: assets och röktest
+    needs: [version, images]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: compose.yaml med digest, env.example, QUICKSTART.md, demokorpus
+        run: |
+          mkdir -p dist
+          cp deploy/compose.yaml dist/compose.yaml
+          : > dist/digests.txt
+          for img in docmirror docmirror-granite-cpu docmirror-svg-cpu; do
+            ref="$REGISTRY/$img:$VERSION"
+            digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
+            case "$digest" in sha256:*) ;; *) echo "::error::no digest for $ref"; exit 1 ;; esac
+            sed -i "s|$ref}|$ref@$digest}|" dist/compose.yaml
+            echo "$ref@$digest" >> dist/digests.txt
+          done
+          cat dist/digests.txt
+          [ "$(grep -c '@sha256:' dist/compose.yaml)" -ge 4 ] || { echo "::error::digests missing in compose.yaml"; exit 1; }
+          cp deploy/env.example dist/env.example
+          cp deploy/README.md dist/QUICKSTART.md
+          mkdir -p demo-root && cp -R tests/fixtures/corpus demo-root/demo
+          # pax: UTF-8-namn (å, ä, ö) packas upp rätt även med tar.exe på Windows.
+          tar --format=pax --owner=0 --group=0 --sort=name -C demo-root -czf dist/docmirror-demo.tar.gz demo
+          ls -l dist
+
+      - name: röktest med de publicerade avbilderna (som en ny användare)
+        run: |
+          mkdir smoke && cd smoke
+          cp ../dist/compose.yaml compose.yaml
+          cp ../dist/env.example .env
+          tar xzf ../dist/docmirror-demo.tar.gz
+          mkdir -p dst state
+          printf 'DOCMIRROR_UID=%s\nDOCMIRROR_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+          docker compose pull
+          docker compose up -d --wait --wait-timeout 600
+          for _ in $(seq 1 60); do
+            docker compose logs docmirror | grep -q '"watch pass finished"' && break
+            sleep 5
+          done
+          docker compose logs docmirror | grep '"watch pass finished"'
+          docker compose stop docmirror
+          docker compose run --rm --no-deps docmirror check /dst
+          rg_hits=$(grep -rl -i 'styrgrupp' dst --include='*.md' | wc -l)
+          [ "$rg_hits" -ge 2 ] || { echo "::error::expected 'styrgrupp' in at least 2 documents, found $rg_hits"; exit 1; }
+          docker compose down
+
+      - name: ladda upp till releasen
+        run: |
+          gh release upload "$TAG" --clobber \
+            dist/compose.yaml dist/env.example dist/QUICKSTART.md dist/docmirror-demo.tar.gz
+          {
+            echo
+            echo "## Avbilder"
+            echo
+            echo "Låsta med digest i \`compose.yaml\` ovan (linux/amd64):"
+            echo
+            echo '```'
+            cat dist/digests.txt
+            echo '```'
+          } > digests.md
+          if ! gh release view "$TAG" --json body --jq .body | grep -q '^## Avbilder$'; then
+            gh release view "$TAG" --json body --jq .body > body.md
+            cat digests.md >> body.md
+            gh release edit "$TAG" --notes-file body.md
+          fi
+
+      - name: avbilderna går att hämta anonymt
+        run: |
+          docker logout ghcr.io
+          for img in docmirror docmirror-granite-cpu docmirror-svg-cpu; do
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:mikael-gustavsson/$img:pull" | jq -r .token)
+            if curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
+                 -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+                 "https://ghcr.io/v2/mikael-gustavsson/$img/manifests/$VERSION"; then
+              echo "$img: public"
+            else
+              echo "::warning::$img is not publicly pullable; set the package to Public in GitHub (Packages → $img → Package settings → Change visibility)"
+            fi
+          done

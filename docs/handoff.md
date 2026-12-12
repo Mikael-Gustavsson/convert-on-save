@@ -1,4 +1,4 @@
-# Handoff 2026-12-12 (uppdaterad efter release 0.1.0)
+# Handoff 2026-12-12 (uppdaterad efter release 0.1.1)
 
 Läget när den agentdrivna sessionen avslutades och arbetet gick över till manuell utveckling. Läs [AGENTS.md](../AGENTS.md) först; den här filen säger *var* projektet står, inte *hur* det fungerar.
 
@@ -16,12 +16,13 @@ Läget när den agentdrivna sessionen avslutades och arbetet gick över till man
 | CPU- och fjärrkörning av modellerna (WP10) | Klart. Profilerna `cpu-vlm`, `cpu-svg`, `cpu-vlm-vllm`, `remote` |
 | `docmirror watch` (WP11, steg 11.1 och 11.3) | Klart: polling, inotify där mounten stöder det, settle-tid, spärr mot massradering |
 | Väcka och söva modelltjänster (WP11, steg 11.2) | Klart mot mock, **inte verifierat på GPU** (`gpu_live_sleep`, [beslut 0120](beslut/0120-modellgrind-vllm-somn.md)); 11.4 struken ([beslut 0119](beslut/0119-ingen-svcctl.md)) |
-| Release v0.1.0 | Släppt 2026-12-12 ([GitHub-release](https://github.com/Mikael-Gustavsson/convert-on-save/releases/tag/v0.1.0), tagg på `136bed5`). Release-kontrollen grön utan GPU-stegen |
+| Release v0.1.0 | Släppt 2026-12-12 (tagg på `136bed5`), bara källkod |
+| Leverans (v0.1.1) | Repot publikt, avbilder på ghcr.io, fristående `deploy/compose.yaml`, snabbstart och demokorpus som release-filer, röktest i `release.yml` och steg k i release-kontrollen ([beslut 0121](beslut/0121-leverans-ghcr-och-fristaende-compose.md)) |
 
 ## Öppna ärenden
 
 - [#12 WP11](https://github.com/Mikael-Gustavsson/convert-on-save/issues/12) och [#10 WP9](https://github.com/Mikael-Gustavsson/convert-on-save/issues/10) är stängda. 11.4 (`svcctl`) är struken ([beslut 0119](beslut/0119-ingen-svcctl.md)); på CPU räcker `MODEL_IDLE_UNLOAD_SECS`.
-- Inga öppna arbetspaket. Nästa release: höj versionen i `[workspace.package]`, för in ändringarna under `[Ej släppt]` i `CHANGELOG.md` och kör release-agenten (`.claude/agents/release.md`). Det som återstår är verifieringen på GPU (nedan); fel därifrån rapporteras som nya ärenden.
+- Inga öppna arbetspaket. Nästa release: höj versionen i `[workspace.package]`, `Cargo.lock` och `deploy/compose.yaml`, för in ändringarna under `[Ej släppt]` i `CHANGELOG.md` och kör release-agenten (`.claude/agents/release.md`). Det som återstår är verifieringen på GPU (nedan); fel därifrån rapporteras som nya ärenden.
 
 ## Det som bara kan verifieras på en GPU-maskin
 
@@ -38,6 +39,8 @@ Allt står i [oppna-fragor.md](oppna-fragor.md). Kortast väg: `docker compose -
 
 ## Kända fallgropar
 
+- **Två compose-filer:** `compose.yaml` (utveckling, alla profiler, bygger lokalt) och `deploy/compose.yaml` (användare, avbilder från ghcr.io). En ändring av `docling` eller CPU-modelltjänsterna görs i båda. Båda har projektnamnet `docmirror`, så `down -v` i den ena raderar volymen `docmirror_models` även för den andra.
+- **`convert` och `watch` samtidigt mot samma `DST`** ger tillfälligt brott mot invarianterna (inget lås). Stoppa bevakningen först.
 - **`docker compose … down -v` raderar delade volymer** (`docmirror_state` med journal och loggar, cargo-cachen). Det hände en gång under WP11. Ta bort enskilda volymer i stället.
 - **Git Bash skriver om sökvägar** som `/dst` till Windows-sökvägar. Sätt `MSYS_NO_PATHCONV=1` för `docker run`/`compose run` med containersökvägar.
 - **Windows-bind-mounts ger inga inotify-händelser** och är långsamma att polla (cirka 1 minut per 20 000 filer). Lägg `SRC` på en namngiven volym eller Linux-disk om `watch` ska reagera snabbt.

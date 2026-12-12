@@ -29,6 +29,8 @@ Underlag: `specifikation.md` (uppdraget; gäller vid konflikt), `docs/PRD.md` (k
 | Dockerfiler, avbilder, digests, licenser | [docker/AGENTS.md](docker/AGENTS.md) |
 | CPU-modellservrarna (Python) | [docker/cpu-server/AGENTS.md](docker/cpu-server/AGENTS.md) |
 | `compose.yaml`, profiler, tjänster, nätverk | [docs/drift/profiler.md](docs/drift/profiler.md) |
+| Användarens stack: `deploy/compose.yaml`, snabbstarten, publicering på ghcr.io | [deploy/README.md](deploy/README.md), [docs/utveckling/release.md](docs/utveckling/release.md) |
+| Drift med `watch` och `convert` | [docs/drift/bevakning.md](docs/drift/bevakning.md) |
 | Köra `convert`, `evaluate`, `watch`, `check` | [docs/drift/kommandon.md](docs/drift/kommandon.md) |
 | Konfiguration och miljövariabler | [docs/drift/konfiguration.md](docs/drift/konfiguration.md) |
 | Bygga och testa | [docs/utveckling/bygg-och-test.md](docs/utveckling/bygg-och-test.md) |

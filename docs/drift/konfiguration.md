@@ -22,3 +22,19 @@ Avsnitten `[vlm.gate]` och `[svg.gate]` (WP11.2): `backend` (`none`|`vllm-sleep`
 - `http.max_retries`, `backoff_initial_ms`, `backoff_max_ms` ([0043](../beslut/0043-omforsok.md)), `http.extra_ca_file` och API-nycklar ([0109](../beslut/0109-fjarrmotorer-och-tls.md)).
 - Rekommenderade tidsgränser på CPU: `docling.vlm_timeout` (`DOCLING_VLM_TIMEOUT`) 600 s för 500M och 1200 s för 2B, `svg.timeout_secs` 7200 (`CPU_SVG_TIMEOUT_SECS`).
 - `[watch]`: [crates/docmirror/docs/watch.md](../../crates/docmirror/docs/watch.md).
+
+## Källadress, undantag och storleksgräns
+
+**`SOURCE_URL_BASE`** är originalets adress *så som användaren når den*, inte containerns `/src`. Den blir bas för `source_url` i varje `.md`, t.ex. `file://filserver.example/projekt/`, `\\filserver\projekt\` eller en `https://`-adress. Saknas den används den relativa `source_path` och en varning loggas.
+
+Undantag: `exclude = ["känsligt/**"]` i `config.toml`, eller en fil `.docmirror-ignore` i en katalog (hela katalogen hoppas över). Undantagna filer får ingen `.md`, och tidigare utdata för dem tas bort. Mönster och sökvägar jämförs i Unicode NFC och (standard, `exclude_case_insensitive = true`) skiftlägesokänsligt. Ett reserverat namn i källroten (`_assets`, `_index.jsonl`) som är undantaget stoppar inte körningen.
+
+**Storleksgräns:** källfiler större än `max_file_size` (standard 512 MiB) konverteras inte. De får en `.md` med status `unsupported` och orsaken "filen är större än max_file_size". Svar från Docling begränsas av `docling.max_response_bytes` (256 MiB).
+
+## Var inställningarna sätts
+
+| Var | Vad |
+|---|---|
+| `.env` | Repots `compose.yaml`: från `.env.example` (`SRC_PATH`, `DST_PATH`, `SOURCE_URL_BASE`, `GRANITE_MODEL`, GPU-minnesandelar, `MODEL_GATE`, CPU- och fjärrmotorer). Den fristående stacken: från [`deploy/env.example`](../../deploy/env.example) (dessutom `STATE_PATH`, `DOCMIRROR_UID`/`GID`, `COMPOSE_PROFILES`, `DOCMIRROR_NO_VLM`/`NO_SVG`, `FETCH_MODELS`). Checkas aldrig in |
+| [`config.toml`](../../config.toml) | Alla inställningar med kommentarer; filen är exakt standardvärdena och finns inbakad i avbilden på `/config/config.toml`. En egen fil monteras ovanpå |
+| Miljö (`DOCMIRROR_*`) och flaggor | Överstyr filen, se listan ovan |

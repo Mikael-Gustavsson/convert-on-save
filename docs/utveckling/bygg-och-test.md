@@ -63,3 +63,45 @@ docker build -f docker/svg-cpu.Dockerfile --target test docker
 ```
 
 Mer: [docker/cpu-server/AGENTS.md](../../docker/cpu-server/AGENTS.md).
+
+## Köra från källkod (repots `compose.yaml`)
+
+Användare utan klon följer [deploy/README.md](../../deploy/README.md). Med en klon byggs avbilderna lokalt och alla profiler finns (GPU, `mock`, `remote`, `docling-py`, `dev`; [docs/drift/profiler.md](../drift/profiler.md)). Profilen `cpu` kräver ingen GPU.
+
+Linux:
+
+```sh
+git clone https://github.com/Mikael-Gustavsson/convert-on-save.git
+cd convert-on-save
+cp .env.example .env
+# Redigera .env: SRC_PATH=/srv/projekt, DST_PATH=/srv/projekt-md,
+# SOURCE_URL_BASE=file://filserver.example/projekt/
+mkdir -p /srv/projekt-md
+sudo chown 65532:65532 /srv/projekt-md          # containern kör som 65532
+docker compose --profile cpu build docmirror-cpu
+docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
+docker compose --profile cpu down               # stoppar docling
+```
+
+Windows (PowerShell, Docker Desktop):
+
+```powershell
+git clone https://github.com/Mikael-Gustavsson/convert-on-save.git
+cd convert-on-save
+Copy-Item .env.example .env
+# Redigera .env, t.ex. SRC_PATH=D:/projekt, DST_PATH=D:/projekt-md (snedstreck)
+New-Item -ItemType Directory -Force D:\projekt-md
+docker compose --profile cpu build docmirror-cpu
+docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
+docker compose --profile cpu down
+```
+
+Git Bash: sätt `MSYS_NO_PATHCONV=1`, annars skrivs `/src` och `/dst` om till Windows-sökvägar. Bevakning och engångskörning: [docs/drift/bevakning.md](../drift/bevakning.md). Utvärdering med testkorpusens frågor:
+
+```sh
+docker compose --profile cpu run --rm \
+  -v ./tests/fixtures/questions.jsonl:/config/questions.jsonl:ro \
+  docmirror-cpu evaluate /src /dst --force --report-label cpu --fail-under 0.9
+```
+
+`evaluate` kör `convert` och skriver en rapport utanför `DST`: genomströmning per filtyp, statusfördelning, SVG-statistik, hur mycket bildtext som blev `<text>` i SVG:erna, original bredvid renderad SVG, och sök- och spårbarhetstestet. Rapporter från release-kontrollen: [reports/](../../reports/).

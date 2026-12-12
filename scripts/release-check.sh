@@ -28,6 +28,10 @@
 #                   volym) och testet watch_mock_live (itest-watch) som skapar, ändrar och
 #                   tar bort filer från en annan container: inotify (DST inom 10 s) och
 #                   polling med 5 s intervall (inom 15 s); SIGTERM ger slutkod 0
+#   k  deploy       den fristående användarstacken: deploy/compose.yaml och env.example
+#                   i en tom katalog (avbilden från steg c), taggarna = versionen,
+#                   config för alla lägen, up -d blir frisk, check, sökning, andra
+#                   körningen 0
 #
 # Allt körs i ett eget compose-projekt (docmirror-rc-<pid>) med temporära kataloger;
 # containrar, nätverk, volymer och arbetskataloger tas bort vid avslut (trap). Kvar
@@ -211,6 +215,9 @@ cleanup() {
         docker compose -p "$project" -f compose.yaml -f "$(host_path "$override")" \
             --profile dev --profile mock --profile cpu --profile gpu --profile cpu-vlm \
             down -v --remove-orphans >/dev/null 2>&1 || true
+    fi
+    if [ -n "$deploy_dir" ] && [ -f "$deploy_dir/compose.yaml" ]; then
+        dcd down -v --remove-orphans >/dev/null 2>&1 || true
     fi
     for c in $created_containers; do
         docker rm -f "$c" >/dev/null 2>&1 || true
@@ -529,6 +536,63 @@ step_watch() {
     note "inotify: $ev; polling 5 s: $po; SIGTERM exit 0"
 }
 
+# Den fristående användarstacken (beslut 0121): deploy/compose.yaml och env.example i en
+# tom katalog utan repot, så som en ny användare får dem ur releasen, med avbilden från
+# steg c i stället för ghcr. Bevakningen (up -d) blir frisk och speglar demokorpusen,
+# DST klarar invarianterna, en sökning träffar text ur en bild, och en andra körning
+# konverterar 0 filer.
+deploy_dir=""
+deploy_project="docmirror-rc-deploy-$$"
+dcd() {
+    (cd "$deploy_dir" && docker compose -p "$deploy_project" "$@")
+}
+
+step_deploy() {
+    for img in docmirror docmirror-granite-cpu docmirror-svg-cpu; do
+        grep -q "ghcr.io/mikael-gustavsson/$img:$version}" deploy/compose.yaml \
+            || { err "deploy/compose.yaml does not reference $img:$version"; return 1; }
+    done
+    deploy_dir="$work/deploy"
+    mkdir -p "$deploy_dir/dst" "$deploy_dir/state" || { err "cannot create $deploy_dir"; return 1; }
+    cp deploy/compose.yaml "$deploy_dir/compose.yaml" || return 1
+    cp deploy/env.example "$deploy_dir/.env" || return 1
+    cp -R tests/fixtures/corpus "$deploy_dir/demo" || return 1
+    chmod -R a+rX "$deploy_dir/demo" 2>/dev/null || true
+    {
+        echo "DOCMIRROR_IMAGE=docmirror:release"
+        echo "GRANITE_CPU_IMAGE=docmirror-granite-cpu:release"
+        echo "SVG_CPU_IMAGE=docmirror-svg-cpu:release"
+        if ! is_windows; then
+            echo "DOCMIRROR_UID=$(id -u)"
+            echo "DOCMIRROR_GID=$(id -g)"
+        fi
+    } >> "$deploy_dir/.env"
+
+    for p in "" vlm svg "vlm,svg" fetch-models; do
+        echo "deploy: COMPOSE_PROFILES='$p' config -q"
+        COMPOSE_PROFILES=$p dcd config -q || { err "deploy/compose.yaml invalid for profiles '$p'"; return 1; }
+    done
+
+    echo "deploy: docker compose up -d --wait"
+    dcd up -d --wait --wait-timeout 300 || { dcd logs --tail 50; err "deploy stack did not become healthy"; return 1; }
+    i=0
+    until dcd logs docmirror 2>/dev/null | grep -q '"watch pass finished"'; do
+        i=$((i + 1))
+        [ "$i" -le 60 ] || { dcd logs --tail 50 docmirror; err "no watch pass finished within 300 s"; return 1; }
+        sleep 5
+    done
+    dcd logs docmirror 2>/dev/null | grep '"watch pass finished"' | tail -n 1
+    dcd stop docmirror || { err "cannot stop the watch service"; return 1; }
+    dcd run --rm -T --no-deps docmirror check /dst || { err "DST invariants violated (deploy)"; return 1; }
+    hits=$(grep -rl -i 'styrgrupp' "$deploy_dir/dst" --include='*.md' | wc -l | tr -d ' ')
+    [ "$hits" -ge 2 ] || { err "expected 'styrgrupp' in at least 2 documents, found $hits"; return 1; }
+    dcd run --rm -T docmirror convert /src /dst > "$deploy_dir/second.out" || { err "convert (deploy) failed"; return 1; }
+    converted=$(summary_field "$deploy_dir/second.out" converted)
+    [ "$converted" = "0" ] || { err "convert after watch converted '$converted' files, expected 0"; return 1; }
+    dcd down -v --remove-orphans >/dev/null 2>&1
+    note "standalone compose: watch healthy, check ok, $hits hits, 2nd run 0"
+}
+
 # ---------------------------------------------------------------------------
 # Körning och sammanfattning
 
@@ -604,6 +668,7 @@ if [ "$want_watch" -eq 1 ]; then
 else
     skip_step j "watch live (mock): inotify + polling latency, SIGTERM" "skipped" "not requested (--watch)"
 fi
+run_step k "deploy: standalone compose (watch, check, search, 2nd run 0)" step_deploy
 
 total=$(( $(now) - total_start ))
 if [ -z "$failed_step" ]; then overall="PASS"; else overall="FAIL (step $failed_step)"; fi

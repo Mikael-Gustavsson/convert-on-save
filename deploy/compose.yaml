@@ -1,0 +1,223 @@
+# docmirror: fristående compose-fil för användare (ingen klon av repot behövs).
+#
+# Hämtas från releasen tillsammans med env.example och demokorpusen, se
+# deploy/README.md (QUICKSTART.md i releasen). Den här filen bygger ingenting: alla
+# avbilder hämtas från ghcr.io (egna) eller sina egna register (docling-rs-serve).
+# Releasens kopia har dessutom digest på de egna avbilderna.
+#
+#   docker compose up -d                          # bevakning: speglar SRC till DST löpande
+#   docker compose logs -f docmirror              # en rad "watch pass finished" per pass
+#   docker compose run --rm docmirror convert /src /dst     # engångskörning
+#   docker compose run --rm --no-deps docmirror check /dst  # kontrollera DST
+#   docker compose down                           # stoppa (utdata och state ligger kvar)
+#
+# Modellerna väljs i .env med COMPOSE_PROFILES och DOCMIRROR_NO_VLM/DOCMIRROR_NO_SVG:
+#   (tom)      bara docling: text, tabeller och OCR (Tesseract, svenska); ingen modell
+#   vlm        + Granite Docling V2 på CPU för skannade sidor  (DOCMIRROR_NO_VLM=false)
+#   svg        + Unlimited-SVG på CPU för diagram               (DOCMIRROR_NO_SVG=false)
+#   vlm,svg    båda
+# Modellvikterna hämtas en gång: docker compose --profile fetch-models run --rm fetch-models
+#
+# Bara linux/amd64 (docling-rs-serve finns inte för arm64; Apple Silicon kör via Rosetta).
+# GPU-stacken (vLLM) och utvecklingsverktygen finns i repots compose.yaml.
+# Beslut: docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md.
+
+name: docmirror
+
+services:
+  # Speglingen: `docmirror watch /src /dst` som långlivad tjänst. FROM scratch, statisk
+  # binär, standardkonfigurationen inbakad (/config/config.toml).
+  docmirror:
+    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.1}
+    command: ["watch", "/src", "/dst"]
+    restart: unless-stopped
+    # Linux: sätt DOCMIRROR_UID/DOCMIRROR_GID till din egen användare (id -u, id -g), så
+    # att dst/ och state/ blir skrivbara. Docker Desktop behöver det inte.
+    user: "${DOCMIRROR_UID:-65532}:${DOCMIRROR_GID:-65532}"
+    read_only: true
+    # tini vidarebefordrar SIGTERM: pågående filer blir klara, kontrollpunkt skrivs.
+    init: true
+    stop_grace_period: 90s
+    environment:
+      DOCMIRROR_SOURCE_URL_BASE: ${SOURCE_URL_BASE:-}
+      DOCMIRROR_NO_VLM: ${DOCMIRROR_NO_VLM:-true}
+      DOCMIRROR_NO_SVG: ${DOCMIRROR_NO_SVG:-true}
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_SVG_TIMEOUT_SECS: ${CPU_SVG_TIMEOUT_SECS:-7200}
+      DOCMIRROR_LOG_FORMAT: json
+      # Tidszon för den nattliga avstämningen (POSIX-sträng; avbilden saknar zoneinfo).
+      TZ: ${WATCH_TZ:-CET-1CEST,M3.5.0,M10.5.0/3}
+    volumes:
+      - type: bind
+        source: ${SRC_PATH:-./demo}
+        target: /src
+        read_only: true
+      - type: bind
+        source: ${DST_PATH:-./dst}
+        target: /dst
+        bind:
+          create_host_path: true
+      # Journal, körloggar och statusfil. En state-katalog per DST.
+      - type: bind
+        source: ${STATE_PATH:-./state}
+        target: /state
+        bind:
+          create_host_path: true
+      # Egen konfiguration (valfritt): kopiera config.toml från repot och avkommentera.
+      # - ./config.toml:/config/config.toml:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "/docmirror", "healthcheck", "--watch"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      docling:
+        condition: service_healthy
+      # Väntas bara in när profilen är aktiv.
+      granite-cpu:
+        condition: service_healthy
+        required: false
+      svg-cpu:
+        condition: service_healthy
+        required: false
+
+  # Dokumentkonvertering (Rust-porten av Docling), OCR med Tesseract och svenska.
+  docling:
+    image: ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d005249abb312f6b3a2f1d17d01cddec44323ddb8511d9f26152e140cce4c
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        case "$${GRANITE_MODEL}" in
+          500m|2b) ;;
+          *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+        esac
+        export DOCLING_RS_VLM_MODEL="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+        if [ "$${GRANITE_MODEL}" = 500m ]; then
+          export DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'
+        fi
+        exec docling-serve --addr 0.0.0.0:5001 --warmup --no-ui
+    environment:
+      DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
+      DOCLING_RS_VLM_TIMEOUT: ${DOCLING_VLM_TIMEOUT:-600}
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      DOCLING_RS_OCR_ENGINE: tesseract
+      DOCLING_RS_OCR_LANG: swe
+    expose: ["5001"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5001/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # Granite Docling V2 på CPU (profilen vlm): skannade sidor. 500M: 15–130 s per sida,
+  # under 1 GiB RAM. 2B: GRANITE_MODEL=2b, GRANITE_CPU_MEM_LIMIT=8g, DOCLING_VLM_TIMEOUT=1200.
+  granite-cpu:
+    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
+    profiles: [vlm]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${GRANITE_CPU_MEM_LIMIT:-3g}
+    environment:
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      MODEL_IDLE_UNLOAD_SECS: ${GRANITE_IDLE_UNLOAD_SECS:-0}
+    volumes:
+      - type: volume
+        source: models
+        target: /models
+        read_only: true
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [granite-vlm]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+
+  # Unlimited-SVG på CPU (profilen svg): diagram som SVG. Långsamt (minuter till över en
+  # timme per diagram) och minneskrävande (cirka 13 GiB under laddningen).
+  svg-cpu:
+    image: ${SVG_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-svg-cpu:0.1.1}
+    profiles: [svg]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: ${SVG_CPU_MEM_LIMIT:-14g}
+    environment:
+      MODEL_IDLE_UNLOAD_SECS: ${SVG_IDLE_UNLOAD_SECS:-0}
+      MAX_TOKENS_CAP: ${SVG_CPU_MAX_TOKENS:-30000}
+    volumes:
+      - type: volume
+        source: models
+        target: /models
+        read_only: true
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [svg-worker]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+
+  # Engångsjobb: hämtar låsta modellrevisioner till volymen `models` (kräver internet;
+  # enda tjänsten med utgående trafik). FETCH_MODELS: granite-500m, granite-2b, svg
+  # (kommaseparerat). Använder granite-cpu-avbilden, som redan har huggingface_hub.
+  fetch-models:
+    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
+    profiles: [fetch-models]
+    # root: en ny volym är root-ägd. Filerna görs läsbara för modelltjänsterna (65532).
+    user: "0:0"
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os, subprocess
+        from huggingface_hub import snapshot_download
+        known = {
+            "granite-500m": ("ibm-granite/granite-docling-v2-500m", "5c755096c2bda47ca448794fb842f758dd959a58"),
+            "granite-2b": ("ibm-granite/granite-docling-v2-2b", "1188de9c73d1944d15bbd03ea8691fffe9d1ac09"),
+            "svg": ("baidu/Unlimited-SVG", "b639846504cd82058351bd2db65da17c4a848b6c"),
+        }
+        wanted = [m.strip() for m in os.environ["FETCH_MODELS"].split(",") if m.strip()]
+        unknown = [m for m in wanted if m not in known]
+        if unknown:
+            raise SystemExit("unknown model(s) %s; choose from %s" % (unknown, sorted(known)))
+        for name in wanted:
+            repo, rev = known[name]
+            print("downloading", repo, rev, flush=True)
+            snapshot_download(repo_id=repo, revision=rev)
+        subprocess.run(["chmod", "-R", "a+rX", "/models"], check=True)
+        print("done", flush=True)
+    environment:
+      FETCH_MODELS: ${FETCH_MODELS:-granite-500m}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    volumes:
+      - models:/models
+    networks: [egress]
+    restart: "no"
+    # Avbildens hälsokontroll gäller modelltjänsten, inte nedladdningen.
+    healthcheck:
+      disable: true
+
+networks:
+  # Internt: docmirror, docling och modelltjänsterna når inget utanför maskinen.
+  backend:
+    internal: true
+  # Bara fetch-models.
+  egress: {}
+
+volumes:
+  models:

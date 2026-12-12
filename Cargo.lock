@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "docmirror"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "mock-openai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "tokio",

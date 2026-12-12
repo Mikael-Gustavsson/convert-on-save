@@ -4,7 +4,8 @@ Syfte: Dockerfilerna för alla egna avbilder och reglerna för tredjepartsavbild
 
 ## Regler
 
-- **Tredjepartsavbilder låses med tagg + digest**, i Dockerfilerna och i `compose.yaml`. Byt aldrig tagg utan ny digest.
+- **Tredjepartsavbilder låses med tagg + digest**, i Dockerfilerna, `compose.yaml` och `deploy/compose.yaml`. Byt aldrig tagg utan ny digest.
+- `docmirror`, `granite-cpu` och `svg-cpu` publiceras på ghcr.io av `.github/workflows/release.yml` (bara `linux/amd64`). En ändring av en tjänst i `compose.yaml` som också finns i `deploy/compose.yaml` görs i båda.
 - **Paket patchas bara i `svg-worker.Dockerfile`**, vid build, versionslåst och verifierat; aldrig i andra avbilder och aldrig vid körning.
 - `docmirror`- och `mock-openai`-avbilderna är `FROM scratch` utan skal, `USER 65532:65532`; hälsokontroller är underkommandon ([0085](../docs/beslut/0085-runtime-utan-skal.md)).
 - CPU-modellservrarna kör som `USER 65532:65532`, skrivskyddat, `HF_HUB_OFFLINE=1`, vikter från volymen `models`.
@@ -23,6 +24,7 @@ Syfte: Dockerfilerna för alla egna avbilder och reglerna för tredjepartsavbild
 | Licenstexter (`cargo-about`) | [docker/docs/licenser.md](docs/licenser.md) |
 | Testkorpusens generator (`fixtures.Dockerfile`) | [tests/fixtures/AGENTS.md](../tests/fixtures/AGENTS.md) |
 | Tjänster, profiler, nätverk, volymer | [docs/drift/profiler.md](../docs/drift/profiler.md) |
+| Publicering på ghcr.io, `deploy/compose.yaml` | [docs/utveckling/release.md](../docs/utveckling/release.md), [0121](../docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md) |
 
 ## Kommandon
 

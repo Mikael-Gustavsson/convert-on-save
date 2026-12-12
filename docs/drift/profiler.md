@@ -52,3 +52,27 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 ## Beslut
 
 En tjänst per profil [0014](../beslut/0014-en-docmirror-tjanst-per-profil.md), `docling-py` som `docling` [0015](../beslut/0015-docling-py-alias-docling.md), ogiltiga standardsökvägar [0016](../beslut/0016-src-dst-ogiltigt-standardvarde.md), `docling` i `dev` [0053](../beslut/0053-compose-docling-i-dev.md), profilen `mock` [0061](../beslut/0061-profilen-mock.md), CPU- och fjärrprofiler [0108](../beslut/0108-compose-profiler-cpu-och-remote.md), `GRANITE_MODEL` [0054](../beslut/0054-modellval-granite-model.md), bevakningstjänsterna [0117](../beslut/0117-watch-drift.md), avbilderna [docker/docs/avbilder.md](../../docker/docs/avbilder.md).
+
+## Modellerna på CPU: uppmätta tider
+
+Granite Docling V2 och Unlimited-SVG körs på CPU i egna små avbilder (`granite-cpu`, `svg-cpu`: Python med låsta CPU-hjul, användare 65532, skrivskyddat filsystem, vikter från volymen `models`). Uppmätt med Docker Desktop (8 vCPU, 15 GiB, ingen GPU):
+
+| Vad | Tid | RAM |
+|---|---|---|
+| Granite 500M (`granite-cpu`), laddning | 8 s | 0,75 GiB |
+| Granite 500M, lätt sida (skannat avtal) | 13–17 s per sida | 0,75 GiB |
+| Granite 500M, tät sida | cirka 130 s | 0,75 GiB |
+| `skannat-avtal.pdf` (2 sidor), hela vägen genom docling | 33 s | |
+| Unlimited-SVG (`svg-cpu`), laddning | 43–46 s | topp cirka 13 GiB, sedan 2,3 GiB |
+| Unlimited-SVG, enkelt organisationsschema (640 token) | 100 s (6–7 token/s) | cirka 5 GiB |
+| Unlimited-SVG, komplext diagram (5–15k token) | 15–80 min | |
+
+Granite på CPU duger alltså för skannade dokument. SVG på CPU passar för få diagram och lång tidsgräns (`CPU_SVG_TIMEOUT_SECS`, standard 7200 s). Rekommenderade tidsgränser: `DOCLING_VLM_TIMEOUT=600` för 500M och 1200 för 2B (`GRANITE_MODEL=2b`, `GRANITE_CPU_MEM_LIMIT=8g`). `GRANITE_IDLE_UNLOAD_SECS`/`SVG_IDLE_UNLOAD_SECS` släpper modellen ur minnet efter tomgång. Utvärdering: [reports/eval-2026-12-11-cpu-vlm.md](../../reports/eval-2026-12-11-cpu-vlm.md).
+
+## Fjärrmotorer
+
+Profilen `remote` skickar VLM- och SVG-anropen till en annan maskin (t.ex. en GPU-server med vLLM, eller `granite-cpu`/`svg-cpu` med `API_KEY`) bakom ett OpenAI-kompatibelt API. Sätt `REMOTE_VLM_URL`, `REMOTE_SVG_URL`, `REMOTE_VLM_API_KEY` och `REMOTE_SVG_API_KEY` i `.env`. Nycklarna skickas som `Authorization: Bearer`, läses bara ur miljön (`DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`) och loggas aldrig. `https://` fungerar direkt för certifikat från publika CA:er (Mozillas rötter är inbyggda). Har du en egen CA: montera PEM-filen och sätt `SSL_CERT_FILE` (eller `http.extra_ca_file` i `config.toml`). Bara `docmirror-remote` och `docling-remote` når nätverket `remote`. `backend` förblir internt.
+
+## Den fristående stacken
+
+[`deploy/compose.yaml`](../../deploy/compose.yaml) är användarens fil i releasen ([0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md)): `docmirror` (`watch`) och `docling` utan profil, `granite-cpu` i profilen `vlm`, `svg-cpu` i profilen `svg`, `fetch-models` i profilen `fetch-models`. Avbilderna hämtas från ghcr.io; inget byggs. GPU, `remote`, `mock`, `docling-py` och `dev` finns bara i repots `compose.yaml`. En ändring av `docling` eller modelltjänsterna här ska också göras där.
