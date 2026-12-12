@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 940" width="980" height="940" role="img" aria-labelledby="title desc">
-  <title id="title">docmirror watch – från sparad fil till uppdaterad .md</title>
-  <desc id="desc">Sekvensdiagram för det föreslagna bevakningsläget: en fil sparas i källträdet, docmirror watch upptäcker ändringen med inotify eller polling, väntar tills filen är stabil, kör ett inkrementellt pass, väcker granite-vlm och svg-worker vid behov, skriver .md och index, och söver eller stoppar modelltjänsterna efter en tomgångstid. En nattlig avstämning fångar missade händelser.</desc>
+  <title id="title">docmirror watch – from saved file to updated .md</title>
+  <desc id="desc">Sequence diagram for the proposed watch mode: a file is saved in the source tree, docmirror watch detects the change with inotify or polling, waits until the file is stable, runs an incremental pass, wakes granite-vlm and svg-worker when needed, writes .md and index, and puts the model services to sleep or stops them after an idle timeout. A nightly reconciliation catches missed events.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -33,17 +33,17 @@
   </style>
   <rect x="0" y="0" width="980" height="940" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">docmirror watch – från sparad fil till uppdaterad .md</text>
-  <text x="24" y="62" class="st">Förslag (WP11): bevakning med settle-tid, väckning av modelltjänster vid behov och sövning efter tomgång</text>
+  <text x="24" y="38" class="t">docmirror watch – from saved file to updated .md</text>
+  <text x="24" y="62" class="st">Proposal (WP11): watching with settle time, waking model services on demand and sleeping them when idle</text>
 
-  <!-- Deltagare -->
+  <!-- Participants -->
   <rect x="20" y="84" width="130" height="58" rx="8" class="host"/>
-  <text x="85" y="106" class="h" text-anchor="middle">Källträd SRC</text>
-  <text x="85" y="126" class="s" text-anchor="middle">användare sparar</text>
+  <text x="85" y="106" class="h" text-anchor="middle">Source (SRC)</text>
+  <text x="85" y="126" class="s" text-anchor="middle">user saves</text>
 
   <rect x="190" y="84" width="150" height="58" rx="8" class="own"/>
   <text x="265" y="106" class="h" text-anchor="middle">docmirror watch</text>
-  <text x="265" y="126" class="s" text-anchor="middle">kö, tidur, ModelGate</text>
+  <text x="265" y="126" class="s" text-anchor="middle">queue, timer, ModelGate</text>
 
   <rect x="380" y="84" width="130" height="58" rx="8" class="ext"/>
   <text x="445" y="106" class="h" text-anchor="middle">docling</text>
@@ -65,7 +65,7 @@
   <text x="918" y="106" class="h" text-anchor="middle">DST</text>
   <text x="918" y="126" class="s" text-anchor="middle">+ state</text>
 
-  <!-- Livslinjer -->
+  <!-- Lifelines -->
   <line x1="85" y1="142" x2="85" y2="790" class="life"/>
   <line x1="265" y1="142" x2="265" y2="790" class="life"/>
   <line x1="445" y1="142" x2="445" y2="790" class="life"/>
@@ -73,112 +73,112 @@
   <line x1="785" y1="142" x2="785" y2="790" class="life"/>
   <line x1="918" y1="142" x2="918" y2="790" class="life"/>
 
-  <!-- Tillstånd för modelltjänsterna -->
+  <!-- Model service states -->
   <rect x="607" y="150" width="16" height="200" class="sleep"/>
   <rect x="607" y="350" width="16" height="352" class="awake"/>
   <rect x="607" y="702" width="16" height="88" class="sleep"/>
-  <text x="630" y="166" class="s">sover (nivå 1)</text>
-  <text x="630" y="716" class="s">sover igen</text>
+  <text x="630" y="166" class="s">asleep (level 1)</text>
+  <text x="630" y="716" class="s">asleep again</text>
 
   <rect x="777" y="150" width="16" height="420" class="sleep"/>
   <rect x="777" y="570" width="16" height="164" class="awake"/>
   <rect x="777" y="734" width="16" height="56" class="sleep"/>
-  <text x="800" y="166" class="s">sover / stoppad</text>
-  <text x="800" y="748" class="s">sover / stoppad</text>
+  <text x="800" y="166" class="s">asleep / stopped</text>
+  <text x="800" y="748" class="s">asleep / stopped</text>
 
-  <!-- 1 Spara -->
+  <!-- 1 Save -->
   <rect x="24" y="160" width="122" height="44" rx="6" class="pan"/>
   <text x="34" y="178" class="num">1</text>
-  <text x="46" y="178" class="s">rapport.pdf sparas</text>
+  <text x="46" y="178" class="s">rapport.pdf saved</text>
   <text x="34" y="196" class="s">(temp + rename)</text>
 
-  <!-- 2 Upptäckt -->
+  <!-- 2 Detection -->
   <line x1="85" y1="226" x2="263" y2="226" class="ard" marker-end="url(#a)"/>
   <text x="92" y="219" class="num">2</text>
-  <text x="104" y="219" class="s">inotify (lokal disk) eller polling</text>
+  <text x="104" y="219" class="s">inotify (local disk) or polling</text>
 
-  <!-- 3 Settle och pass -->
+  <!-- 3 Settle and pass -->
   <rect x="200" y="238" width="140" height="58" rx="6" class="own"/>
   <text x="208" y="256" class="num">3</text>
-  <text x="220" y="256" class="s">settle: oförändrad</text>
-  <text x="208" y="272" class="s">i settle_secs, sedan</text>
-  <text x="208" y="288" class="s">inkrementellt pass</text>
+  <text x="220" y="256" class="s">settle: unchanged</text>
+  <text x="208" y="272" class="s">for settle_secs, then</text>
+  <text x="208" y="288" class="s">incremental pass</text>
 
   <!-- 4 Native -->
   <line x1="267" y1="316" x2="443" y2="316" class="ar" marker-end="url(#a)"/>
   <text x="274" y="309" class="num">4</text>
   <text x="286" y="309" class="m">POST /v1/convert</text>
   <line x1="443" y1="336" x2="267" y2="336" class="ard" marker-end="url(#a)"/>
-  <text x="300" y="352" class="s">skannad → VLM-väg</text>
+  <text x="300" y="352" class="s">scanned → VLM path</text>
 
-  <!-- 5 Väck granite -->
+  <!-- 5 Wake granite -->
   <line x1="267" y1="378" x2="605" y2="378" class="ar" marker-end="url(#a)"/>
   <text x="274" y="371" class="num">5</text>
   <text x="286" y="371" class="m">POST /wake_up</text>
   <line x1="605" y1="398" x2="267" y2="398" class="ard" marker-end="url(#a)"/>
   <text x="300" y="414" class="m">GET /is_sleeping → false</text>
 
-  <!-- 6 VLM-konvertering -->
+  <!-- 6 VLM conversion -->
   <line x1="267" y1="440" x2="443" y2="440" class="ar" marker-end="url(#a)"/>
   <text x="274" y="433" class="num">6</text>
   <text x="286" y="433" class="m">pipeline=vlm</text>
   <line x1="447" y1="456" x2="605" y2="456" class="ar" marker-end="url(#a)"/>
-  <text x="456" y="449" class="s">chat.completions/sida</text>
+  <text x="456" y="449" class="s">chat.completions/page</text>
   <line x1="605" y1="476" x2="447" y2="476" class="ard" marker-end="url(#a)"/>
   <text x="470" y="492" class="s">DocLang</text>
   <line x1="443" y1="508" x2="267" y2="508" class="ard" marker-end="url(#a)"/>
-  <text x="300" y="524" class="s">DoclingDocument + bilder</text>
+  <text x="300" y="524" class="s">DoclingDocument + images</text>
 
   <!-- 7 SVG -->
   <line x1="267" y1="556" x2="775" y2="556" class="ar" marker-end="url(#a)"/>
   <text x="274" y="549" class="num">7</text>
-  <text x="286" y="549" class="s">diagram: väck eller starta</text>
-  <text x="632" y="549" class="s">/wake_up eller svcctl,</text>
-  <text x="632" y="572" class="s">vänta på /health</text>
+  <text x="286" y="549" class="s">diagram: wake or start</text>
+  <text x="632" y="549" class="s">/wake_up or svcctl,</text>
+  <text x="632" y="572" class="s">wait for /health</text>
   <line x1="267" y1="590" x2="775" y2="590" class="ar" marker-end="url(#a)"/>
   <text x="286" y="583" class="m">chat.completions "&lt;image&gt; SVG:"</text>
   <line x1="775" y1="610" x2="267" y2="610" class="ard" marker-end="url(#a)"/>
-  <text x="300" y="626" class="s">SVG (valideras, annars originalraster)</text>
+  <text x="300" y="626" class="s">SVG (validated, else original raster)</text>
 
-  <!-- 8 Skriv -->
+  <!-- 8 Write -->
   <line x1="267" y1="652" x2="916" y2="652" class="ar" marker-end="url(#a)"/>
   <text x="274" y="645" class="num">8</text>
-  <text x="286" y="645" class="s">.md atomiskt, _assets/</text>
+  <text x="286" y="645" class="s">.md atomically, _assets/</text>
   <text x="632" y="645" class="s">journal, _index.jsonl</text>
 
-  <!-- 9 Tomgång -->
+  <!-- 9 Idle -->
   <rect x="195" y="664" width="152" height="44" rx="6" class="own"/>
   <text x="204" y="682" class="num">9</text>
-  <text x="216" y="682" class="s">tomgång idle_secs</text>
-  <text x="204" y="698" class="s">per tjänst (t.ex. 600 s)</text>
+  <text x="216" y="682" class="s">idle for idle_secs</text>
+  <text x="204" y="698" class="s">per service, e.g. 600 s</text>
   <line x1="347" y1="702" x2="605" y2="702" class="ar" marker-end="url(#a)"/>
   <text x="356" y="695" class="m">POST /sleep?level=1&amp;mode=wait</text>
   <line x1="347" y1="734" x2="775" y2="734" class="ar" marker-end="url(#a)"/>
-  <text x="356" y="754" class="s">svg-worker: /sleep, eller stopp via</text>
-  <text x="356" y="770" class="s">svcctl (CPU: vLLM saknar sömnläge)</text>
+  <text x="356" y="754" class="s">svg-worker: /sleep, or stop via</text>
+  <text x="356" y="770" class="s">svcctl (CPU: vLLM lacks sleep mode)</text>
 
-  <!-- Natt -->
+  <!-- Night -->
   <rect x="20" y="806" width="946" height="64" rx="10" class="pan"/>
-  <text x="34" y="828" class="hb">Nattlig avstämning (full_reconcile_at, t.ex. 02:30)</text>
-  <text x="34" y="847" class="s">Fullt inkrementellt pass med prune och spärr mot massborttagning. Fångar det som händelserna missat</text>
-  <text x="34" y="863" class="s">(nätverksdisk, kööverflöd, omstart). Polling var poll_interval_secs är alltid reserv.</text>
+  <text x="34" y="828" class="hb">Nightly reconciliation (full_reconcile_at, e.g. 02:30)</text>
+  <text x="34" y="847" class="s">Full incremental pass with prune and the mass-deletion guard. Catches what the events missed</text>
+  <text x="34" y="863" class="s">(network disk, queue overflow, restart). Polling every poll_interval_secs is always the fallback.</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="890" width="22" height="14" rx="3" class="own"/>
-  <text x="52" y="902" class="s">egen avbild</text>
+  <text x="52" y="902" class="s">own image</text>
   <rect x="146" y="890" width="22" height="14" rx="3" class="ext"/>
-  <text x="174" y="902" class="s">tredjepartsavbild</text>
+  <text x="174" y="902" class="s">third-party image</text>
   <rect x="306" y="890" width="22" height="14" rx="3" class="vol"/>
-  <text x="334" y="902" class="s">volym, data</text>
+  <text x="334" y="902" class="s">volume, data</text>
   <rect x="430" y="890" width="22" height="14" rx="3" class="host"/>
-  <text x="458" y="902" class="s">värd, extern</text>
+  <text x="458" y="902" class="s">host, external</text>
   <rect x="558" y="890" width="22" height="14" rx="3" class="awake"/>
-  <text x="586" y="902" class="s">vaken</text>
+  <text x="586" y="902" class="s">awake</text>
   <rect x="640" y="890" width="22" height="14" rx="3" class="sleep"/>
-  <text x="668" y="902" class="s">sover/stoppad</text>
+  <text x="668" y="902" class="s">asleep/stopped</text>
   <line x1="770" y1="897" x2="810" y2="897" class="ar" marker-end="url(#a)"/>
-  <text x="816" y="902" class="s">anrop</text>
+  <text x="816" y="902" class="s">call</text>
   <line x1="864" y1="897" x2="904" y2="897" class="ard" marker-end="url(#a)"/>
-  <text x="910" y="902" class="s">svar</text>
-  <text x="24" y="928" class="s">GPU-etikett: kräver NVIDIA-GPU i profilen gpu. svcctl = föreslagen liten styrtjänst bakom docker-socket-proxy (bara start/stopp av vitlistade tjänster).</text>
+  <text x="910" y="902" class="s">reply</text>
+  <text x="24" y="928" class="s">GPU tag: needs an NVIDIA GPU in profile gpu. svcctl = proposed small control service behind docker-socket-proxy (start/stop of allowlisted services only).</text>
 </svg>
