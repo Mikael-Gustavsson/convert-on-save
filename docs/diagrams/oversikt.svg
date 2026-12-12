@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 850" width="980" height="850" role="img" aria-labelledby="title desc">
-  <title id="title">docmirror – systemöversikt</title>
-  <desc id="desc">Containrarna i compose.yaml (docmirror, docling, svg-worker, granite-vlm, fetch-models), nätverken backend och egress, volymerna models och state, värdens källträd och målträd samt LLM:en som söker i målträdet.</desc>
+  <title id="title">docmirror – system overview</title>
+  <desc id="desc">The containers in compose.yaml (docmirror, docling, svg-worker, granite-vlm, fetch-models), the networks backend and egress, the volumes models and state, the host's source tree and destination tree, and the LLM that searches the destination tree.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -30,34 +30,34 @@
   </style>
   <rect x="0" y="0" width="980" height="850" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">docmirror – systemöversikt</text>
-  <text x="24" y="62" class="st">Tjänsterna i compose.yaml (profilen gpu), nätverk, volymer och externa gränssnitt</text>
+  <text x="24" y="38" class="t">docmirror – system overview</text>
+  <text x="24" y="62" class="st">The services in compose.yaml (profile gpu), networks, volumes and external interfaces</text>
 
-  <!-- Värd -->
+  <!-- Host -->
   <rect x="16" y="86" width="204" height="388" rx="10" class="host"/>
-  <text x="30" y="108" class="nl">Värd (Docker)</text>
+  <text x="30" y="108" class="nl">Host (Docker)</text>
 
   <rect x="30" y="122" width="176" height="70" rx="8" class="vol"/>
-  <text x="42" y="144" class="h">Källträd SRC</text>
-  <text x="42" y="164" class="s">SRC_PATH (filserver)</text>
-  <text x="42" y="182" class="s">PDF, Office, bilder …</text>
+  <text x="42" y="144" class="h">Source tree SRC</text>
+  <text x="42" y="164" class="s">SRC_PATH (file server)</text>
+  <text x="42" y="182" class="s">PDF, Office, images …</text>
 
   <rect x="30" y="206" width="176" height="56" rx="8" class="vol"/>
-  <text x="42" y="228" class="h">Konfiguration</text>
+  <text x="42" y="228" class="h">Configuration</text>
   <text x="42" y="248" class="s">config.toml, .env</text>
 
   <rect x="30" y="276" width="176" height="70" rx="8" class="vol"/>
-  <text x="42" y="298" class="h">Volym state</text>
-  <text x="42" y="318" class="s">journal, körloggar,</text>
-  <text x="42" y="336" class="s">rapporter</text>
+  <text x="42" y="298" class="h">Volume state</text>
+  <text x="42" y="318" class="s">journal, run logs,</text>
+  <text x="42" y="336" class="s">reports</text>
 
   <rect x="30" y="360" width="176" height="100" rx="8" class="vol"/>
-  <text x="42" y="382" class="h">Målträd DST</text>
+  <text x="42" y="382" class="h">Dest. tree DST</text>
   <text x="42" y="402" class="s">DST_PATH</text>
-  <text x="42" y="420" class="s">en .md per källfil,</text>
+  <text x="42" y="420" class="s">one .md per source file,</text>
   <text x="42" y="438" class="s">_assets/, _index.jsonl</text>
 
-  <!-- Monteringar -->
+  <!-- Mounts -->
   <line x1="206" y1="157" x2="318" y2="157" class="ar" marker-end="url(#a)"/>
   <text x="262" y="150" class="m" text-anchor="middle">/src :ro</text>
   <line x1="206" y1="234" x2="318" y2="234" class="ar" marker-end="url(#a)"/>
@@ -69,41 +69,41 @@
 
   <!-- LLM -->
   <rect x="16" y="500" width="204" height="88" rx="10" class="host"/>
-  <text x="30" y="522" class="h">LLM / användare</text>
+  <text x="30" y="522" class="h">LLM / user</text>
   <text x="30" y="542" class="m">rg, grep, find, cat</text>
-  <text x="30" y="561" class="s">citerar source_url och</text>
-  <text x="30" y="578" class="s">sida, bild eller blad</text>
+  <text x="30" y="561" class="s">cites source_url and</text>
+  <text x="30" y="578" class="s">page, slide or sheet</text>
   <line x1="118" y1="500" x2="118" y2="462" class="ar" marker-start="url(#a)"/>
-  <text x="128" y="486" class="s">söker</text>
+  <text x="128" y="486" class="s">searches</text>
 
-  <!-- Nätverk backend -->
+  <!-- Network backend -->
   <rect x="300" y="86" width="664" height="376" rx="12" class="net"/>
-  <text x="314" y="108" class="nl">nätverk backend (internal: true, ingen utgående trafik)</text>
+  <text x="314" y="108" class="nl">network backend (internal: true, no outbound traffic)</text>
 
   <rect x="320" y="120" width="200" height="330" rx="10" class="own"/>
   <text x="334" y="144" class="h">docmirror</text>
-  <text x="334" y="164" class="s">egen avbild, FROM scratch</text>
-  <text x="334" y="182" class="s">statisk Rust-binär (musl)</text>
+  <text x="334" y="164" class="s">own image, FROM scratch</text>
+  <text x="334" y="182" class="s">static Rust binary (musl)</text>
   <text x="334" y="200" class="s">USER 65532, read_only</text>
   <line x1="332" y1="214" x2="508" y2="214" class="sep"/>
   <text x="334" y="236">crawl → routing</text>
   <text x="334" y="256">→ Docling (HTTP)</text>
-  <text x="334" y="276">→ bildflöde → SVG</text>
-  <text x="334" y="296">→ .md och _assets/</text>
-  <text x="334" y="316">→ index och journal</text>
+  <text x="334" y="276">→ image flow → SVG</text>
+  <text x="334" y="296">→ .md and _assets/</text>
+  <text x="334" y="316">→ index and journal</text>
   <line x1="332" y1="332" x2="508" y2="332" class="sep"/>
   <text x="334" y="352" class="hb">CLI</text>
   <text x="334" y="372" class="m">convert · evaluate</text>
   <text x="334" y="392" class="m">check · healthcheck</text>
-  <text x="334" y="420" class="s">tjänster: docmirror,</text>
+  <text x="334" y="420" class="s">services: docmirror,</text>
   <text x="334" y="438" class="s">-cpu, -py, -mock</text>
 
   <rect x="600" y="120" width="344" height="116" rx="10" class="ext"/>
   <text x="614" y="144" class="h">docling</text>
   <text x="930" y="144" class="m" text-anchor="end">:5001</text>
   <text x="614" y="166">docling-rs-serve 2.100.1, CPU</text>
-  <text x="614" y="186" class="s">layout, tabeller, OCR (Tesseract swe),</text>
-  <text x="614" y="204" class="s">bildklassificering, VLM-väg</text>
+  <text x="614" y="186" class="s">layout, tables, OCR (Tesseract swe),</text>
+  <text x="614" y="204" class="s">image classification, VLM path</text>
   <text x="614" y="224" class="s">alt. docling-py: docling-serve v1.41.0</text>
 
   <line x1="520" y1="170" x2="598" y2="170" class="ar" marker-end="url(#a)"/>
@@ -116,7 +116,7 @@
   <text x="614" y="324" class="h">svg-worker</text>
   <text x="614" y="346">Unlimited-SVG</text>
   <text x="614" y="366" class="s">vLLM v0.33.0,</text>
-  <text x="614" y="384" class="s">patchad vid build</text>
+  <text x="614" y="384" class="s">patched at build</text>
   <text x="614" y="416" class="m">:8000</text>
 
   <rect x="784" y="300" width="160" height="130" rx="10" class="ext"/>
@@ -124,7 +124,7 @@
   <text x="916" y="305" class="gt" text-anchor="middle">GPU</text>
   <text x="798" y="324" class="h">granite-vlm</text>
   <text x="798" y="346">Granite Docling V2</text>
-  <text x="798" y="366" class="s">500m eller 2b</text>
+  <text x="798" y="366" class="s">500m or 2b</text>
   <text x="798" y="384" class="s">vLLM v0.35.0</text>
   <text x="798" y="416" class="m">:8000</text>
 
@@ -133,67 +133,67 @@
   <text x="560" y="382" class="s" text-anchor="middle">OpenAI API</text>
 
   <line x1="864" y1="236" x2="864" y2="298" class="ar" marker-end="url(#a)"/>
-  <text x="854" y="272" class="s" text-anchor="end">OpenAI API (VLM-väg)</text>
+  <text x="854" y="272" class="s" text-anchor="end">OpenAI API (VLM path)</text>
 
-  <!-- Andra profiler -->
+  <!-- Other profiles -->
   <rect x="244" y="500" width="296" height="88" rx="10" class="pan"/>
-  <text x="258" y="522" class="hb">Övriga profiler</text>
+  <text x="258" y="522" class="hb">Other profiles</text>
   <text x="258" y="542" class="s">cpu: docmirror-cpu + docling</text>
   <text x="258" y="561" class="s">docling-py: docmirror-py + docling-py</text>
-  <text x="258" y="580" class="s">mock: mockar i stället för GPU-tjänster</text>
+  <text x="258" y="580" class="s">mock: mocks instead of GPU services</text>
 
   <!-- models -->
   <rect x="640" y="490" width="264" height="58" rx="10" class="vol"/>
-  <text x="772" y="512" class="h" text-anchor="middle">Volym models</text>
-  <text x="772" y="534" class="s" text-anchor="middle">låsta vikter (HF_HOME=/models)</text>
+  <text x="772" y="512" class="h" text-anchor="middle">Volume models</text>
+  <text x="772" y="534" class="s" text-anchor="middle">pinned weights (HF_HOME=/models)</text>
   <line x1="680" y1="490" x2="680" y2="432" class="ard" marker-end="url(#a)"/>
   <line x1="864" y1="490" x2="864" y2="432" class="ard" marker-end="url(#a)"/>
-  <text x="874" y="480" class="s">läser, offline</text>
+  <text x="874" y="480" class="s">reads, offline</text>
 
   <!-- egress -->
   <rect x="560" y="580" width="250" height="104" rx="12" class="net"/>
-  <text x="574" y="600" class="nl">nätverk egress</text>
+  <text x="574" y="600" class="nl">network egress</text>
   <rect x="580" y="612" width="210" height="60" rx="10" class="ext"/>
   <text x="594" y="636" class="h">fetch-models</text>
-  <text x="594" y="656" class="s">engångsjobb (vLLM-avbild)</text>
+  <text x="594" y="656" class="s">one-off job (vLLM image)</text>
   <line x1="700" y1="612" x2="700" y2="550" class="ar" marker-end="url(#a)"/>
-  <text x="710" y="576" class="s">skriver</text>
+  <text x="710" y="576" class="s">writes</text>
 
   <rect x="834" y="612" width="130" height="60" rx="10" class="host"/>
   <text x="846" y="636" class="hb">Hugging Face</text>
   <text x="846" y="656" class="s">Hub (internet)</text>
   <line x1="790" y1="642" x2="832" y2="642" class="ar" marker-end="url(#a)"/>
 
-  <!-- Placering -->
+  <!-- Placement -->
   <rect x="16" y="704" width="948" height="94" rx="10" class="pan"/>
-  <text x="30" y="726" class="hb">Placering av modelltjänsterna – docmirror och docling ser samma OpenAI-kompatibla API i alla fall</text>
+  <text x="30" y="726" class="hb">Placement of the model services – docmirror and docling see the same OpenAI-compatible API in every case</text>
   <rect x="30" y="740" width="220" height="46" rx="8" class="ext"/>
-  <text x="42" y="759" class="hb">Lokalt, NVIDIA-GPU</text>
-  <text x="42" y="777" class="s">profilen gpu (standard)</text>
+  <text x="42" y="759" class="hb">Local, NVIDIA GPU</text>
+  <text x="42" y="777" class="s">profile gpu (default)</text>
   <rect x="264" y="740" width="220" height="46" rx="8" class="ext"/>
-  <text x="276" y="759" class="hb">Lokalt, CPU</text>
-  <text x="276" y="777" class="s">utan GPU, långsammare</text>
+  <text x="276" y="759" class="hb">Local, CPU</text>
+  <text x="276" y="777" class="s">no GPU, slower</text>
   <rect x="498" y="740" width="220" height="46" rx="8" class="host"/>
-  <text x="510" y="759" class="hb">Fjärrvärd</text>
-  <text x="510" y="777" class="s">ändra vlm.url, svg.url</text>
+  <text x="510" y="759" class="hb">Remote host</text>
+  <text x="510" y="777" class="s">change vlm.url, svg.url</text>
   <rect x="732" y="740" width="218" height="46" rx="8" class="own"/>
-  <text x="744" y="759" class="hb">Mock (profilen mock)</text>
-  <text x="744" y="777" class="s">mock-openai, ingen modell</text>
+  <text x="744" y="759" class="hb">Mock (profile mock)</text>
+  <text x="744" y="777" class="s">mock-openai, no model</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="814" width="22" height="14" rx="3" class="own"/>
-  <text x="52" y="826" class="s">egen avbild</text>
+  <text x="52" y="826" class="s">own image</text>
   <rect x="146" y="814" width="22" height="14" rx="3" class="ext"/>
-  <text x="174" y="826" class="s">tredjepartsavbild</text>
+  <text x="174" y="826" class="s">third-party image</text>
   <rect x="306" y="814" width="22" height="14" rx="3" class="vol"/>
-  <text x="334" y="826" class="s">volym, data</text>
+  <text x="334" y="826" class="s">volume, data</text>
   <rect x="430" y="814" width="22" height="14" rx="3" class="host"/>
-  <text x="458" y="826" class="s">värd, extern</text>
+  <text x="458" y="826" class="s">host, external</text>
   <rect x="558" y="814" width="22" height="14" rx="3" class="net"/>
-  <text x="586" y="826" class="s">nätverk</text>
+  <text x="586" y="826" class="s">network</text>
   <rect x="652" y="812" width="36" height="18" rx="4" class="gpu"/>
   <text x="670" y="826" class="gt" text-anchor="middle">GPU</text>
-  <text x="696" y="826" class="s">kräver NVIDIA-GPU</text>
+  <text x="696" y="826" class="s">requires NVIDIA GPU</text>
   <line x1="826" y1="821" x2="866" y2="821" class="ard" marker-end="url(#a)"/>
-  <text x="874" y="826" class="s">läser data</text>
+  <text x="874" y="826" class="s">reads data</text>
 </svg>
