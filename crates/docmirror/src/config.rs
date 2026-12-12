@@ -194,6 +194,8 @@ pub struct Config {
     pub vlm: VlmConfig,
     /// SVG-vektorisering (`svg-worker`).
     pub svg: SvgConfig,
+    /// Bevakningsläget `docmirror watch` (WP11).
+    pub watch: WatchConfig,
 }
 
 impl Default for Config {
@@ -218,6 +220,7 @@ impl Default for Config {
             docling: DoclingConfig::default(),
             vlm: VlmConfig::default(),
             svg: SvgConfig::default(),
+            watch: WatchConfig::default(),
         }
     }
 }
@@ -485,6 +488,107 @@ impl Default for SvgConfig {
     }
 }
 
+/// Händelsekällan i `watch` (WP11.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum EventsMode {
+    /// inotify om `SRC` ligger på ett filsystem där det fungerar (enligt
+    /// `/proc/self/mountinfo`), annars bara polling (standard).
+    #[default]
+    Auto,
+    /// inotify även om filsystemet inte ser ut att stödja det (polling finns kvar).
+    On,
+    /// Bara polling.
+    Off,
+}
+
+impl EventsMode {
+    /// Namnet i konfiguration och CLI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// Bevakningsläget `docmirror watch` (WP11).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WatchConfig {
+    /// Sekunder mellan passen när inget händer (räknat från förra passets slut).
+    pub poll_interval_secs: u64,
+    /// Filer vars mtime är yngre än så här skjuts upp till ett senare pass.
+    pub settle_secs: u64,
+    /// `auto`, `on` eller `off` (inotify).
+    pub events: EventsMode,
+    /// Väntan efter senaste händelsen innan passet startar (ms).
+    pub event_debounce_ms: u64,
+    /// Daglig full avstämning (SHA-256 av alla filer), lokal tid `HH:MM` enligt `TZ`;
+    /// `off` stänger av den.
+    pub full_reconcile_at: String,
+    /// Full avstämning med fast intervall i sekunder i stället för `full_reconcile_at`
+    /// (0 = använd `full_reconcile_at`).
+    pub full_reconcile_interval_secs: u64,
+    /// Ta bort utdata för försvunna källor (`--no-prune` stänger av).
+    pub prune: bool,
+    /// Spärr: ett pass får ta bort högst den här andelen av dokumenten.
+    pub max_delete_ratio: f64,
+    /// Så här många borttagningar per pass tillåts alltid (små träd).
+    pub max_delete_floor: usize,
+    /// Statusfil (JSON) för övervakning och `healthcheck --watch`. Relativ sökväg
+    /// räknas från `state_dir`; tom sträng stänger av den.
+    pub status_file: String,
+}
+
+impl Default for WatchConfig {
+    fn default() -> Self {
+        Self {
+            poll_interval_secs: 60,
+            settle_secs: 10,
+            events: EventsMode::Auto,
+            event_debounce_ms: 2000,
+            full_reconcile_at: "03:00".to_owned(),
+            full_reconcile_interval_secs: 0,
+            prune: true,
+            max_delete_ratio: 0.2,
+            max_delete_floor: 10,
+            status_file: "watch-status.json".to_owned(),
+        }
+    }
+}
+
+impl WatchConfig {
+    /// Statusfilens sökväg, eller `None` om den är avstängd.
+    pub fn status_path(&self, state_dir: &Path) -> Option<PathBuf> {
+        if self.status_file.is_empty() {
+            return None;
+        }
+        let p = Path::new(&self.status_file);
+        Some(if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            state_dir.join(p)
+        })
+    }
+
+    /// `full_reconcile_at` tolkad som (timme, minut); `None` för `off`.
+    pub fn reconcile_time(&self) -> Result<Option<(u32, u32)>, String> {
+        let s = self.full_reconcile_at.trim();
+        if s.eq_ignore_ascii_case("off") {
+            return Ok(None);
+        }
+        let parsed = s.split_once(':').and_then(|(h, m)| {
+            let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
+            (h < 24 && m < 60 && s.len() == 5).then_some((h, m))
+        });
+        parsed
+            .map(Some)
+            .ok_or_else(|| format!("must be HH:MM (00:00-23:59) or off, got `{s}`"))
+    }
+}
+
 /// Överstyrningar från CLI och miljövariabler. `None`/`false` betyder "ändra inte".
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
@@ -739,6 +843,13 @@ impl Config {
         positive("svg.max_svg_bytes", self.svg.max_svg_bytes)?;
         positive("svg.timeout_secs", self.svg.timeout_secs)?;
         positive("svg.max_concurrency", self.svg.max_concurrency as u64)?;
+
+        positive("watch.poll_interval_secs", self.watch.poll_interval_secs)?;
+        positive("watch.event_debounce_ms", self.watch.event_debounce_ms)?;
+        ratio("watch.max_delete_ratio", self.watch.max_delete_ratio)?;
+        self.watch
+            .reconcile_time()
+            .map_err(|r| invalid("watch.full_reconcile_at", r))?;
         Ok(())
     }
 
@@ -887,6 +998,10 @@ mod tests {
             "[docling]\nurl = \"docling:5001\"",
             "[docling]\nocr_lang = \"\"",
             "[images.classification]\nmin_confidence = 1.5",
+            "[watch]\npoll_interval_secs = 0",
+            "[watch]\nmax_delete_ratio = 1.5",
+            "[watch]\nfull_reconcile_at = \"25:00\"",
+            "[watch]\nfull_reconcile_at = \"3:00\"",
         ];
         for case in cases {
             let c = parse(case).unwrap();
@@ -920,6 +1035,27 @@ mod tests {
         ] {
             assert!(parse(bad).unwrap().validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn wp11_watch_config() {
+        let c = Config::default();
+        assert_eq!(c.watch.poll_interval_secs, 60);
+        assert_eq!(c.watch.settle_secs, 10);
+        assert_eq!(c.watch.events, EventsMode::Auto);
+        assert_eq!(c.watch.reconcile_time().unwrap(), Some((3, 0)));
+        assert_eq!(
+            c.watch.status_path(Path::new("/state")),
+            Some(PathBuf::from("/state/watch-status.json"))
+        );
+        let c =
+            parse("[watch]\nevents = \"off\"\nfull_reconcile_at = \"off\"\nstatus_file = \"\"\n")
+                .unwrap();
+        c.validate().unwrap();
+        assert_eq!(c.watch.events, EventsMode::Off);
+        assert_eq!(c.watch.reconcile_time().unwrap(), None);
+        assert_eq!(c.watch.status_path(Path::new("/state")), None);
+        assert!(parse("[watch]\nevents = \"inotify\"\n").is_err());
     }
 
     #[test]

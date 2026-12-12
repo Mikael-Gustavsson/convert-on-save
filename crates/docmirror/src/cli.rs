@@ -11,8 +11,13 @@
 //! - `check DST`: kontrollerar `DST`-invarianterna ([`crate::invariants::check`]) och
 //!   skriver brotten; slutkod 0 utan brott, 1 med brott. För drift och release-kontrollen
 //!   (avbilden saknar skal, så kontrollen måste vara ett underkommando).
+//! - `watch SRC DST`: långlivad bevakning ([`crate::watch`], WP11): samma inkrementella
+//!   pass som `convert` vid polltidur, filhändelser och daglig full avstämning. Slutkod 0
+//!   efter SIGTERM/SIGINT mellan passen, 130 om ett pass avbröts (kontrollpunkt skrivs),
+//!   1 vid fel i `DST`, index eller journal.
 //! - `healthcheck`: läser och validerar konfigurationen och avslutar med kod 0 om den är
-//!   giltig, annars 1. Används som `healthcheck` i `compose.yaml`, eftersom
+//!   giltig, annars 1. Med `--watch` dessutom statusfilen från `watch` (saknad eller
+//!   inaktuell ger 1). Används som `healthcheck` i `compose.yaml`, eftersom
 //!   `FROM scratch`-avbilden saknar skal och curl.
 //!
 //! Flaggor som kan sättas via miljövariabler har prefixet `DOCMIRROR_`.
@@ -26,7 +31,9 @@ use thiserror::Error;
 
 use crate::clients::docling::mapper::MapOptions;
 use crate::clients::docling::{DoclingClient, DoclingConverter, VlmCheck};
-use crate::config::{Config, ConfigSource, DoclingBackend, Overrides, Secret, VlmModel};
+use crate::config::{
+    Config, ConfigSource, DoclingBackend, EventsMode, Overrides, Secret, VlmModel,
+};
 use crate::converters::{Converter, ConverterRegistry, UnsupportedConverter};
 use crate::evaluate::{self, EvaluateOptions};
 use crate::images::vector::SvgProcessor;
@@ -121,8 +128,10 @@ pub enum Command {
     Evaluate(EvaluateArgs),
     /// Kontrollera DST-invarianterna (kod 0 = inga brott, 1 = brott).
     Check(CheckArgs),
+    /// Bevaka SRC och spegla ändringar till DST löpande (polling + inotify).
+    Watch(WatchArgs),
     /// Kontrollera att konfigurationen går att läsa och är giltig (kod 0 = frisk).
-    Healthcheck,
+    Healthcheck(HealthcheckArgs),
 }
 
 /// Flaggor som överstyr konfigurationen; delas av `convert` och `evaluate`.
@@ -237,6 +246,67 @@ pub struct ConvertArgs {
     /// Överstyrningar av konfigurationen.
     #[command(flatten)]
     pub overrides: OverrideArgs,
+}
+
+/// Argument till `watch`.
+#[derive(Debug, Clone, Args)]
+pub struct WatchArgs {
+    /// Källträd: sökväg eller file://-URL (t.ex. /src).
+    pub src: String,
+
+    /// Målträd (t.ex. /dst).
+    pub dst: PathBuf,
+
+    /// Sekunder mellan passen när inget händer (watch.poll_interval_secs).
+    #[arg(long, value_name = "SECS", value_parser = clap::value_parser!(u64).range(1..))]
+    pub poll_interval: Option<u64>,
+
+    /// Filer yngre än så här (sekunder) väntar till ett senare pass (watch.settle_secs).
+    #[arg(long, value_name = "SECS")]
+    pub settle: Option<u64>,
+
+    /// Filhändelser med inotify: auto, on eller off (watch.events).
+    #[arg(long, value_enum, env = "DOCMIRROR_WATCH_EVENTS")]
+    pub events: Option<EventsMode>,
+
+    /// Ta inte bort utdata för källor som försvunnit (watch.prune = false).
+    #[arg(long)]
+    pub no_prune: bool,
+
+    /// Kasta en journal i state_dir som hör till ett annat DST (första passet).
+    #[arg(long)]
+    pub discard_journal: bool,
+
+    /// Överstyrningar av konfigurationen.
+    #[command(flatten)]
+    pub overrides: OverrideArgs,
+}
+
+impl WatchArgs {
+    /// Lägger flaggorna på `[watch]`.
+    pub fn apply(&self, config: &mut Config) {
+        if let Some(s) = self.poll_interval {
+            config.watch.poll_interval_secs = s;
+        }
+        if let Some(s) = self.settle {
+            config.watch.settle_secs = s;
+        }
+        if let Some(e) = self.events {
+            config.watch.events = e;
+        }
+        if self.no_prune {
+            config.watch.prune = false;
+        }
+    }
+}
+
+/// Argument till `healthcheck`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct HealthcheckArgs {
+    /// Kontrollera även statusfilen från `docmirror watch` (watch.status_file): saknad
+    /// fil eller ett hjärtslag äldre än stale_after_secs ger kod 1.
+    #[arg(long)]
+    pub watch: bool,
 }
 
 /// Argument till `check`.
@@ -390,10 +460,50 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let config_path = cli.config.as_deref();
     let log_format = cli.log_format;
     match cli.command {
-        Command::Healthcheck => {
-            load_config(config_path, &Overrides::default())?;
-            println!("ok");
+        Command::Healthcheck(args) => {
+            let config = load_config(config_path, &Overrides::default())?;
+            if args.watch {
+                let Some(path) = config.watch.status_path(&config.state_dir) else {
+                    anyhow::bail!("healthcheck --watch needs watch.status_file");
+                };
+                match crate::watch::status::check(&path, std::time::SystemTime::now()) {
+                    Ok(msg) => println!("{msg}"),
+                    Err(reason) => {
+                        tracing::error!(reason, "watch is unhealthy");
+                        return Ok(ExitCode::FAILURE);
+                    }
+                }
+            } else {
+                println!("ok");
+            }
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Watch(args) => {
+            let mut config = load_config(config_path, &args.overrides.to_overrides())?;
+            args.apply(&mut config);
+            config.validate()?;
+            tracing::debug!(?config, ?args, "watch requested");
+            let opts = crate::watch::WatchOptions {
+                src: args.src,
+                dst: args.dst,
+                discard_journal: args.discard_journal,
+            };
+            let outcome = crate::watch::run_blocking(&opts, &config, &default_services(&config)?)?;
+            let value = serde_json::json!({ "watch": {
+                "passes": outcome.passes,
+                "signal": outcome.signal,
+                "interrupted_pass": outcome.interrupted_pass,
+                "exit_code": outcome.exit_code(),
+            }});
+            match log_format {
+                LogFormat::Json => println!("{value}"),
+                LogFormat::Text => println!(
+                    "watch stopped after {} passes ({})",
+                    outcome.passes,
+                    outcome.signal.as_deref().unwrap_or("-")
+                ),
+            }
+            Ok(ExitCode::from(outcome.exit_code()))
         }
         Command::Check(args) => {
             let (code, value) = check_dst(&args.dst);
@@ -428,6 +538,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 force_svg: args.force_svg,
                 prune: args.prune,
                 discard_journal: args.discard_journal,
+                ..RunOptions::default()
             };
             let summary = pipeline::run_blocking(&opts, &config, &default_services(&config)?)?;
             match log_format {
@@ -653,7 +764,83 @@ mod tests {
     #[test]
     fn healthcheck_parses_and_succeeds_with_defaults() {
         let cli = parse(&["healthcheck"]).unwrap();
-        assert!(matches!(cli.command, Command::Healthcheck));
+        assert!(matches!(
+            cli.command,
+            Command::Healthcheck(HealthcheckArgs { watch: false })
+        ));
+        let cli = parse(&["healthcheck", "--watch"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Healthcheck(HealthcheckArgs { watch: true })
+        ));
+    }
+
+    #[test]
+    fn wp11_watch_args() {
+        assert!(parse(&["watch", "/src"]).is_err());
+        let cli = parse(&["watch", "/src", "/dst"]).unwrap();
+        let Command::Watch(a) = cli.command else {
+            panic!("expected watch");
+        };
+        let mut c = Config::default();
+        a.apply(&mut c);
+        assert_eq!(c, Config::default());
+        let cli = parse(&[
+            "watch",
+            "/src",
+            "/dst",
+            "--poll-interval",
+            "600",
+            "--settle",
+            "30",
+            "--events",
+            "off",
+            "--no-prune",
+            "--no-vlm",
+            "--discard-journal",
+        ])
+        .unwrap();
+        let Command::Watch(a) = cli.command else {
+            panic!("expected watch");
+        };
+        a.apply(&mut c);
+        assert_eq!(c.watch.poll_interval_secs, 600);
+        assert_eq!(c.watch.settle_secs, 30);
+        assert_eq!(c.watch.events, EventsMode::Off);
+        assert!(!c.watch.prune && a.discard_journal && a.overrides.no_vlm);
+        assert!(parse(&["watch", "/s", "/d", "--poll-interval", "0"]).is_err());
+        assert!(parse(&["watch", "/s", "/d", "--events", "inotify"]).is_err());
+        assert!(parse(&["watch", "/s", "/d", "--force"]).is_err());
+    }
+
+    #[test]
+    fn wp11_healthcheck_watch_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!("state_dir = {:?}\n", tmp.path().to_str().unwrap()),
+        )
+        .unwrap();
+        let c = cfg.to_str().unwrap();
+        let code = |args: &[&str]| run(parse(args).unwrap()).unwrap();
+        assert_eq!(code(&["--config", c, "healthcheck"]), ExitCode::SUCCESS);
+        assert_eq!(
+            code(&["--config", c, "healthcheck", "--watch"]),
+            ExitCode::FAILURE,
+            "no status file yet"
+        );
+        let mut s = crate::watch::status::WatchStatus {
+            stale_after_secs: 300,
+            state: "idle".to_owned(),
+            ..Default::default()
+        };
+        s.beat(std::time::SystemTime::now());
+        s.write(&tmp.path().join("watch-status.json")).unwrap();
+        assert_eq!(
+            code(&["--config", c, "healthcheck", "--watch"]),
+            ExitCode::SUCCESS
+        );
     }
 
     #[test]

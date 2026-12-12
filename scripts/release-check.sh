@@ -23,6 +23,10 @@
 #                   alla frågor utom VLM-dokumentets måste träffa (1.0), page=1/page=2 i
 #                   skannat-avtal.pdf.md (route vlm), invarianter. Långsamt (~5 min),
 #                   kräver volymen docmirror_models (fetch-models)
+#   j  watch        (--watch) profilen mock: docmirror-watch-live (watch på en namngiven
+#                   volym) och testet watch_mock_live (itest-watch) som skapar, ändrar och
+#                   tar bort filer från en annan container: inotify (DST inom 10 s) och
+#                   polling med 5 s intervall (inom 15 s); SIGTERM ger slutkod 0
 #
 # Allt körs i ett eget compose-projekt (docmirror-rc-<pid>) med temporära kataloger;
 # containrar, nätverk, volymer och arbetskataloger tas bort vid avslut (trap). Kvar
@@ -31,12 +35,13 @@
 #
 # Användning:
 #   scripts/release-check.sh [--allow-dirty] [--with-svg-worker] [--gpu]
-#                            [--cpu-models] [--update-reports] [--keep] [--verbose]
+#                            [--cpu-models] [--watch] [--update-reports] [--keep] [--verbose]
 #
 #   --allow-dirty      ändrad arbetskopia ger varning i stället för fel
 #   --with-svg-worker  bygg även svg-worker-avbilden (långsamt, stort)
 #   --gpu              kör GPU-testerna (hoppas över med "skipped (no GPU)" utan GPU)
 #   --cpu-models       kör steg i (Granite på CPU, profilen cpu-vlm; långsamt)
+#   --watch            kör steg j (levande test av docmirror watch i profilen mock)
 #   --update-reports   kopiera de genererade rapporterna (cpu, mock, cpu-vlm) till reports/
 #   --keep             behåll arbetskatalogen (SRC/DST/state) för felsökning
 #   --verbose          visa stegens utdata direkt (annars bara i loggfilerna)
@@ -53,6 +58,7 @@ allow_dirty=0
 with_svg_worker=0
 want_gpu=0
 want_cpu_models=0
+want_watch=0
 update_reports=0
 keep=0
 verbose=0
@@ -67,6 +73,7 @@ for arg in "$@"; do
         --with-svg-worker) with_svg_worker=1 ;;
         --gpu) want_gpu=1 ;;
         --cpu-models) want_cpu_models=1 ;;
+        --watch) want_watch=1 ;;
         --update-reports) update_reports=1 ;;
         --keep) keep=1 ;;
         --verbose) verbose=1 ;;
@@ -169,6 +176,9 @@ services:
     pull_policy: never
   mock-svg:
     image: docmirror-mock-openai:release
+    pull_policy: never
+  docmirror-watch-live:
+    image: docmirror:release
     pull_policy: never
 volumes:
   cargo-registry:
@@ -485,6 +495,36 @@ step_cpu_models() {
     note "non-VLM questions all hit, VLM questions $vlm_hits/$vlm_total, page=1/2 in VLM doc, invariants ok"
 }
 
+# Levande test av `docmirror watch` (WP11, profilen mock): docmirror-watch-live bevakar
+# en namngiven volym; itest-watch skapar, ändrar och tar bort filer från en annan
+# container och mäter tiden tills DST har uppdaterats. Först med inotify, sedan med
+# bara polling (5 s). Till sist SIGTERM: slutkod 0.
+step_watch() {
+    for v in docmirror_cargo-registry docmirror_cargo-target; do
+        docker volume create "$v" >/dev/null || { err "cannot create volume $v"; return 1; }
+    done
+    echo "docmirror-watch-live (events auto -> inotify on the named volume)"
+    dc --profile mock up -d --wait --force-recreate docmirror-watch-live \
+        || { err "docmirror-watch-live did not become healthy"; return 1; }
+    WATCH_EXPECT=inotify WATCH_MAX_LATENCY_SECS=10 \
+        dc --profile mock run --rm -T --no-deps itest-watch > "$tmp/watch-inotify.out" 2>&1 \
+        || { cat "$tmp/watch-inotify.out"; err "itest-watch (inotify) failed"; return 1; }
+    ev=$(grep 'watch live' "$tmp/watch-inotify.out" | sed 's/.*: //')
+    echo "inotify: $ev"
+    echo "docmirror-watch-live (events off, poll 5 s)"
+    WATCH_EVENTS=off WATCH_POLL_SECS=5 dc --profile mock up -d --wait --force-recreate docmirror-watch-live \
+        || { err "docmirror-watch-live (polling) did not become healthy"; return 1; }
+    WATCH_EXPECT=polling WATCH_MAX_LATENCY_SECS=15 \
+        dc --profile mock run --rm -T --no-deps itest-watch > "$tmp/watch-polling.out" 2>&1 \
+        || { cat "$tmp/watch-polling.out"; err "itest-watch (polling) failed"; return 1; }
+    po=$(grep 'watch live' "$tmp/watch-polling.out" | sed 's/.*: //')
+    echo "polling: $po"
+    dc --profile mock stop docmirror-watch-live || { err "cannot stop docmirror-watch-live"; return 1; }
+    code=$(docker inspect "$(dc --profile mock ps -a -q docmirror-watch-live)" --format '{{.State.ExitCode}}')
+    [ "$code" = "0" ] || { err "docmirror-watch-live exited with $code after SIGTERM, expected 0"; return 1; }
+    note "inotify: $ev; polling 5 s: $po; SIGTERM exit 0"
+}
+
 # ---------------------------------------------------------------------------
 # Körning och sammanfattning
 
@@ -554,6 +594,11 @@ if [ "$want_cpu_models" -eq 1 ]; then
     run_step i "e2e cpu-vlm: Granite 500M on CPU, page markers" step_cpu_models
 else
     skip_step i "e2e cpu-vlm: Granite 500M on CPU, page markers" "skipped" "not requested (--cpu-models)"
+fi
+if [ "$want_watch" -eq 1 ]; then
+    run_step j "watch live (mock): inotify + polling latency, SIGTERM" step_watch
+else
+    skip_step j "watch live (mock): inotify + polling latency, SIGTERM" "skipped" "not requested (--watch)"
 fi
 
 total=$(( $(now) - total_start ))

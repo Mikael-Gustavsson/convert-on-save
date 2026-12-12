@@ -114,8 +114,44 @@ fn io_err(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> PipelineError {
     move |source| PipelineError::Io { path, source }
 }
 
+/// Spärr mot massborttagning (WP11, `docmirror watch`): ett pass med `prune` som skulle
+/// ta bort fler än `max(floor, max_ratio × antal doc-poster)` dokument, eller där `SRC`
+/// är tomt medan indexet har dokument (avmonterad eller tom disk), tar inte bort något
+/// försvunnet. Undantagna källor (`exclude`, markörfil) tas fortfarande bort.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeleteGuard {
+    /// Största andel av doc-posterna som ett pass får ta bort (0–1).
+    pub max_ratio: f64,
+    /// Så här många borttagningar per pass tillåts alltid, oavsett andel.
+    pub floor: usize,
+}
+
+impl DeleteGuard {
+    /// Orsaken till att borttagningen spärras, eller `None` om den är tillåten.
+    /// `remove` är antalet försvunna dokument (och `.md` utan post) som passet skulle ta
+    /// bort, `docs` antalet doc-poster i indexet och `found` antalet filer i crawlningen.
+    pub fn check(&self, remove: usize, docs: usize, found: usize) -> Option<String> {
+        if remove == 0 {
+            return None;
+        }
+        if found == 0 && docs > 0 {
+            return Some(format!(
+                "source tree is empty but the index has {docs} documents (unmounted or emptied source?)"
+            ));
+        }
+        let allowed = (self.max_ratio * docs as f64).floor() as usize;
+        if remove > self.floor && remove > allowed {
+            return Some(format!(
+                "pass would remove {remove} of {docs} documents (more than max_delete_ratio {} and max_delete_floor {})",
+                self.max_ratio, self.floor
+            ));
+        }
+        None
+    }
+}
+
 /// Flaggor för en körning.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunOptions {
     /// `SRC` som angiven på kommandoraden (sökväg eller `file://`-URL).
     pub src: String,
@@ -132,6 +168,17 @@ pub struct RunOptions {
     /// Kasta en journal i `state_dir` som hör till ett annat `DST` (`--discard-journal`)
     /// i stället för att avbryta (granskningsfix 4).
     pub discard_journal: bool,
+    /// Settle-tid (WP11): filer vars mtime är yngre än så här (eller ligger i framtiden
+    /// inom samma marginal) konverteras inte i det här passet. De räknas som
+    /// [`Summary::deferred`], behåller sin gamla utdata och räknas inte som försvunna.
+    pub min_age: Option<Duration>,
+    /// Hoppa över den snabba vägen (storlek + mtime) och jämför SHA-256 för alla filer
+    /// (full avstämning i `watch`).
+    pub verify_hashes: bool,
+    /// Spärr mot massborttagning (bara med `prune`).
+    pub delete_guard: Option<DeleteGuard>,
+    /// Anroparen har redan en körlogg (`watch`: en per dygn); ingen `run-*.jsonl` skapas.
+    pub external_log: bool,
 }
 
 /// Konverterare och bildflöde.
@@ -163,6 +210,16 @@ pub struct Summary {
     pub converted: usize,
     /// Oförändrade filer som inte konverterades.
     pub unchanged: usize,
+    /// Filer som är yngre än settle-tiden ([`RunOptions::min_age`]) och väntar till ett
+    /// senare pass.
+    pub deferred: usize,
+    /// Tid tills den första uppskjutna filen är gammal nog (sekunder), om någon fil
+    /// sköts upp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deferred_retry_secs: Option<f64>,
+    /// Orsaken när spärren mot massborttagning stoppade borttagningen i passet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delete_guard: Option<String>,
     /// Konverterade filer per status (`ok`, `partial`, `unsupported`, `failed`).
     pub by_status: BTreeMap<String, usize>,
     /// Överhoppade: dolda filer/kataloger.
@@ -276,6 +333,15 @@ impl Summary {
             "files: {} | converted: {} ({status}) | unchanged: {}\n",
             self.files, self.converted, self.unchanged
         ));
+        if self.deferred > 0 {
+            s.push_str(&format!(
+                "deferred (younger than settle time): {}\n",
+                self.deferred
+            ));
+        }
+        if let Some(reason) = &self.delete_guard {
+            s.push_str(&format!("removal blocked by delete guard: {reason}\n"));
+        }
         s.push_str(&format!(
             "skipped: hidden={} temp={} symlinks={} unreadable={} | excluded: {} | ignored dirs: {} | collisions: {}\n",
             self.skipped_hidden,
@@ -685,13 +751,15 @@ async fn run_inner(
         (index, rplan)
     } else {
         fs::create_dir_all(&opts.dst).map_err(io_err(&opts.dst))?;
-        let logs = config.state_dir.join("logs");
-        fs::create_dir_all(&logs).map_err(io_err(&logs))?;
-        let stamp: String = now().chars().filter(|c| *c != '-' && *c != ':').collect();
-        let log_path = logs.join(format!("run-{stamp}.jsonl"));
-        let guard = crate::logging::start_run_log(&log_path).map_err(io_err(&log_path))?;
-        summary.log_file = Some(log_path);
-        _log_guard = Some(guard);
+        if !opts.external_log {
+            let logs = config.state_dir.join("logs");
+            fs::create_dir_all(&logs).map_err(io_err(&logs))?;
+            let stamp: String = now().chars().filter(|c| *c != '-' && *c != ':').collect();
+            let log_path = logs.join(format!("run-{stamp}.jsonl"));
+            let guard = crate::logging::start_run_log(&log_path).map_err(io_err(&log_path))?;
+            summary.log_file = Some(log_path);
+            _log_guard = Some(guard);
+        }
         tracing::info!(src = %src.display(), dst = %opts.dst.display(), force = opts.force, prune = opts.prune, "convert started");
 
         let (store, report) = IndexStore::open_with(
@@ -786,6 +854,30 @@ async fn run_inner(
             .checked_add(UNSTABLE_WINDOW)
             .is_none_or(|t| t > crawl_started);
         let mut sha = None;
+        // Settle-tid (WP11): en fil som fortfarande kan skrivas skjuts upp, såvida inte
+        // posten redan stämmer exakt (då är den oförändrad).
+        if let Some(retry) = opts
+            .min_age
+            .and_then(|min_age| settle_remaining(entry.mtime, crawl_started, min_age))
+        {
+            let same =
+                existing.is_some_and(|d| d.source_size == entry.size && d.source_mtime == mtime);
+            if !same {
+                tracing::debug!(
+                    source_path = entry.source_path,
+                    retry_secs = retry.as_secs_f64(),
+                    "file younger than settle time; deferred"
+                );
+                summary.deferred += 1;
+                let secs = retry.as_secs_f64();
+                summary.deferred_retry_secs = Some(
+                    summary
+                        .deferred_retry_secs
+                        .map_or(secs, |cur: f64| cur.min(secs)),
+                );
+                continue;
+            }
+        }
         let reason = match existing {
             None => Some(Reason::New),
             // --force-svg genererar om SVG:erna, vilket kräver att dokumenten konverteras.
@@ -798,7 +890,14 @@ async fn run_inner(
             Some(d) if now_supported(d, &entry, &services.converters, config) => {
                 Some(Reason::NowSupported)
             }
-            Some(d) if !unstable && d.source_size == entry.size && d.source_mtime == mtime => None,
+            Some(d)
+                if !unstable
+                    && !opts.verify_hashes
+                    && d.source_size == entry.size
+                    && d.source_mtime == mtime =>
+            {
+                None
+            }
             Some(d) => {
                 let hash = fsio::sha256_file(&entry.abs_path);
                 match hash {
@@ -853,7 +952,7 @@ async fn run_inner(
             summary.vanished_kept += 1;
         }
     }
-    let stray_md: Vec<String> = rplan
+    let mut stray_md: Vec<String> = rplan
         .stray_md
         .iter()
         .map(|p| rel_slash(p))
@@ -863,6 +962,32 @@ async fn run_inner(
             (opts.prune || crawl.filters.is_excluded(&guess)) && !crawl.is_protected(&guess)
         })
         .collect();
+
+    // Spärr mot massborttagning (WP11): försvunna källor och .md utan post behålls.
+    let mut prune = opts.prune;
+    if let Some(guard) = opts.delete_guard.filter(|_| opts.prune) {
+        let pruned = removals.iter().filter(|(_, why)| *why == "pruned").count();
+        let stray_pruned = stray_md
+            .iter()
+            .filter(|md| !crawl.filters.is_excluded(&md_to_source_guess(md)))
+            .count();
+        if let Some(reason) = guard.check(
+            pruned + stray_pruned,
+            index_view.docs().count(),
+            crawl.entries.len(),
+        ) {
+            tracing::error!(
+                reason,
+                kept = pruned,
+                "delete guard: removals of vanished sources skipped, output kept; run `docmirror convert --prune` by hand if this is intended"
+            );
+            removals.retain(|(_, why)| *why != "pruned");
+            stray_md.retain(|md| crawl.filters.is_excluded(&md_to_source_guess(md)));
+            summary.vanished_kept += pruned;
+            summary.delete_guard = Some(reason);
+            prune = false;
+        }
+    }
 
     if opts.dry_run {
         for w in &works {
@@ -1088,7 +1213,7 @@ async fn run_inner(
         .index()
         .unreferenced_assets()
         .into_iter()
-        .filter(|id| opts.prune || freed_assets.contains(id) || missing.contains(id))
+        .filter(|id| prune || freed_assets.contains(id) || missing.contains(id))
         .filter_map(|id| store.index().asset(&id).cloned())
         .collect();
     for asset in to_remove {
@@ -1134,6 +1259,23 @@ async fn run_inner(
 /// Filer vars mtime ligger så här nära (eller efter) crawlningens start räknas som
 /// instabila: hashen kontrolleras alltid (granskningsfix 11).
 const UNSTABLE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Settle-tid (WP11): hur länge till en fil med ändringstiden `mtime` är minst `min_age`
+/// gammal, räknat från `now`; `None` om den redan är det. En mtime i framtiden räknas
+/// som ung bara inom `min_age` (längre fram är det klockfel, och filen konverteras som
+/// vanligt i stället för att skjutas upp för alltid).
+pub fn settle_remaining(mtime: SystemTime, now: SystemTime, min_age: Duration) -> Option<Duration> {
+    if min_age.is_zero() {
+        return None;
+    }
+    match now.duration_since(mtime) {
+        Ok(age) => min_age.checked_sub(age).filter(|d| !d.is_zero()),
+        Err(e) => {
+            let ahead = e.duration();
+            (ahead < min_age).then(|| ahead + min_age)
+        }
+    }
+}
 
 fn begin_shutdown(
     signal: &str,
@@ -1957,5 +2099,53 @@ mod tests {
         s.interrupted = Some("SIGTERM".into());
         assert_eq!(s.exit_code(), 130);
         assert!(s.to_human().contains("interrupted by SIGTERM"));
+    }
+
+    /// WP11: settle-tiden. Unga filer väntar resten av tiden, gamla väntar inte, en
+    /// mtime strax i framtiden väntar, långt i framtiden (klockfel) väntar inte.
+    #[test]
+    fn wp11_settle_remaining() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let ten = Duration::from_secs(10);
+        assert_eq!(
+            settle_remaining(now - Duration::from_secs(3), now, ten),
+            Some(Duration::from_secs(7))
+        );
+        assert_eq!(settle_remaining(now - ten, now, ten), None);
+        assert_eq!(
+            settle_remaining(now - Duration::from_secs(60), now, ten),
+            None
+        );
+        assert_eq!(settle_remaining(now, now, ten), Some(ten));
+        assert_eq!(
+            settle_remaining(now + Duration::from_secs(2), now, ten),
+            Some(Duration::from_secs(12))
+        );
+        assert_eq!(
+            settle_remaining(now + Duration::from_secs(3600), now, ten),
+            None
+        );
+        assert_eq!(settle_remaining(now, now, Duration::ZERO), None);
+    }
+
+    /// WP11: spärren mot massborttagning.
+    #[test]
+    fn wp11_delete_guard() {
+        let g = DeleteGuard {
+            max_ratio: 0.2,
+            floor: 10,
+        };
+        assert_eq!(g.check(0, 1000, 0), None, "nothing to remove");
+        assert!(g.check(1, 3, 0).unwrap().contains("empty"), "empty source");
+        assert_eq!(g.check(3, 4, 1), None, "within floor");
+        assert_eq!(g.check(200, 1000, 800), None, "exactly the ratio");
+        assert!(g.check(201, 1000, 799).unwrap().contains("201 of 1000"));
+        assert_eq!(g.check(11, 100, 89), None, "11 <= 20 % of 100");
+        assert!(g.check(25, 100, 75).is_some());
+        let strict = DeleteGuard {
+            max_ratio: 0.0,
+            floor: 0,
+        };
+        assert!(strict.check(1, 100, 99).is_some());
     }
 }

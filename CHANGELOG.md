@@ -10,6 +10,22 @@ separat med `schema` i `_meta`-posten.
 
 ### Tillagt
 
+- **WP11 (#12, steg 11.1 och 11.3):** `docmirror watch SRC DST`, långlivad bevakning som
+  ersätter den nattliga timern: pass vid start, vid filhändelser (inotify, bara på lokala
+  Linux-filsystem enligt `/proc/self/mountinfo`; craten `inotify`, ISC) och med polltidur
+  (`watch.poll_interval_secs`, 60 s), settle-tid (`watch.settle_secs`, 10 s: unga filer
+  skjuts upp och behåller sin utdata), högst ett väntande pass, daglig full avstämning med
+  SHA-256 (`watch.full_reconcile_at`, 03:00 lokal tid enligt POSIX-`TZ`, eller
+  `full_reconcile_interval_secs`), spärr mot massborttagning (`max_delete_ratio` 0,2,
+  `max_delete_floor` 10, tomt `SRC`), statusfil `/state/watch-status.json`, en körlogg
+  per dygn och SIGTERM med kontrollpunkt. Nytt avsnitt `[watch]` i `config.toml`.
+- `docmirror healthcheck --watch`: kod 1 om statusfilen saknas eller är inaktuell.
+- Compose: `docmirror-watch`, `docmirror-watch-cpu`, `docmirror-watch-cpu-vlm`,
+  `docmirror-watch-mock` (`restart: unless-stopped`), samt `docmirror-watch-live` och
+  `itest-watch` (levande test i profilen `mock`). README: drift med `watch` som standard,
+  nattlig timer som alternativ.
+- `scripts/release-check.sh --watch` (steg j): levande test med inotify och med polling,
+  och slutkod 0 efter SIGTERM.
 - **WP10 (#11):** Granite Docling V2 och Unlimited-SVG på CPU, i egna avbilder
   `granite-cpu` och `svg-cpu` (python-slim, låsta CPU-hjul, användare 65532,
   skrivskyddade, pytest i byggsteget `test`). Nya profiler: `cpu-vlm`, `cpu-svg`,

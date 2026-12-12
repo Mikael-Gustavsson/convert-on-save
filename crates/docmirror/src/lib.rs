@@ -21,4 +21,5 @@ pub mod pipeline;
 pub mod router;
 pub mod svg_validate;
 pub mod text;
+pub mod watch;
 pub mod writer;

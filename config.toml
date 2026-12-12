@@ -160,3 +160,39 @@ max_svg_bytes = 1048576    # större SVG räknas som misslyckad -> originalraste
 # Svar från svg-worker får vara högst 8 MiB + max_svg_bytes (JSON-omslaget runt SVG:n).
 timeout_secs = 1800        # GPU; på CPU 3600–7200 (DOCMIRROR_SVG_TIMEOUT_SECS, profilen cpu-svg)
 max_concurrency = 1        # svg-worker körs med --max-num-seqs 1
+
+[watch]
+# docmirror watch SRC DST (WP11): långlivad bevakning som kör samma inkrementella pass
+# som convert när ett polltidur eller en filhändelse (inotify) säger till.
+# Sekunder mellan passen när inget händer, räknat från förra passets slut. Ett pass
+# över 20 000 oförändrade filer tar ~1 s på en lokal Linux-disk men ~1 min genom en
+# Windows-bind-montering i Docker Desktop (9p): sätt då intervallet till minst 10 × passtiden.
+poll_interval_secs = 60
+# Filer vars mtime är yngre än så här konverteras inte ännu (de skjuts upp och tas i
+# ett senare pass; tidigare utdata ligger kvar). Fångar Office-filer som sparas i
+# flera steg och stora kopior som fortfarande växer.
+settle_secs = 10
+# Filhändelser: "auto" = inotify om SRC ligger på ett lokalt Linux-filsystem
+# (ext4, xfs, btrfs, tmpfs, overlay …) enligt /proc/self/mountinfo, annars bara polling
+# (9p/Windows-sökvägar i Docker Desktop, virtiofs, fuse, cifs/SMB, nfs). "on" tvingar
+# inotify, "off" bara polling. Händelser startar bara passet tidigare; polling finns kvar.
+events = "auto"
+event_debounce_ms = 2000       # väntan efter senaste händelsen innan passet startar
+# Daglig full avstämning (SHA-256 av alla källfiler i stället för storlek + mtime),
+# lokal tid HH:MM enligt miljövariabeln TZ (POSIX-sträng som "CET-1CEST,M3.5.0,M10.5.0/3",
+# eller ett zonnamn om /usr/share/zoneinfo är monterad; utan TZ: /etc/localtime, annars UTC).
+# "off" stänger av den.
+full_reconcile_at = "03:00"
+# Full avstämning med fast intervall i sekunder i stället för klockslaget (0 = av).
+full_reconcile_interval_secs = 0
+# Ta bort utdata för källor som försvunnit (flagga --no-prune stänger av).
+prune = true
+# Spärr mot massborttagning: om ett pass skulle ta bort mer än max_delete_ratio av
+# dokumenten (och fler än max_delete_floor), eller om SRC är tomt medan indexet har
+# dokument (avmonterad disk), tas inget försvunnet bort. Passet loggar ett fel och
+# utdata ligger kvar; kör `docmirror convert --prune` för hand om borttagningen är avsedd.
+max_delete_ratio = 0.2
+max_delete_floor = 10
+# Statusfil (JSON) med senaste passet och ett hjärtslag, för övervakning och
+# `docmirror healthcheck --watch`. Relativ sökväg räknas från state_dir; "" = av.
+status_file = "watch-status.json"

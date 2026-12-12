@@ -52,6 +52,10 @@ wiremock = "0.6"
 # Bara i tester: självsignerade certifikat och en TLS-server för https-testet (WP10).
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# Filhändelser i `docmirror watch` (WP11.3): tunt lager över inotify(7), ISC (redan
+# godkänd i about.toml). Utan standardfunktionen `stream` (ingen futures-core); läses i en
+# egen tråd. Bara på Linux.
+inotify = { version = "0.11", default-features = false }
 # Glob-mönster för exclude och temp-filer.
 globset = { version = "0.4", default-features = false }
 # Bara i tester: tolkning av frontmatter.

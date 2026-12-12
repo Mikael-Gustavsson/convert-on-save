@@ -89,6 +89,25 @@ x-docmirror-env: &docmirror-env
   DOCMIRROR_SOURCE_URL_BASE: ${SOURCE_URL_BASE:-}
   DOCMIRROR_LOG_FORMAT: json
 
+# Bevakningstjänsterna (WP11): samma avbild, `watch` i stället för `convert`. tini (init)
+# och stop_grace_period kommer från x-docmirror: SIGTERM mellan passen avslutar direkt,
+# under ett pass får pågående filer shutdown_grace_secs och kontrollpunkt skrivs.
+x-docmirror-watch: &docmirror-watch
+  command: ["watch", "/src", "/dst"]
+  restart: unless-stopped
+  healthcheck:
+    # Statusfilen /state/watch-status.json: saknad eller inaktuell (inget hjärtslag på
+    # stale_after_secs, minst 300 s) ger ohälsosam.
+    test: ["CMD", "/docmirror", "healthcheck", "--watch"]
+    interval: 60s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
+
+x-docmirror-watch-env: &docmirror-watch-env
+  # Tidszon för watch.full_reconcile_at (POSIX TZ-sträng; standard Sverige med sommartid).
+  TZ: ${WATCH_TZ:-CET-1CEST,M3.5.0,M10.5.0/3}
+
 x-docling-rs: &docling-rs
   image: ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d005249abb312f6b3a2f1d17d01cddec44323ddb8511d9f26152e140cce4c
   # Icke-root, skrivskyddat rotfilsystem och tmpfs /tmp (verifierat i Steg 0).
@@ -259,6 +278,116 @@ services:
       DOCMIRROR_NO_SVG: ${REMOTE_NO_SVG:-false}
     depends_on:
       docling-remote:
+        condition: service_healthy
+
+  # -------------------------------------------------------------------------
+  # Bevakning (WP11): `docmirror watch /src /dst` som långlivad tjänst i stället för en
+  # nattlig timer. Ett pass vid start, sedan vid filhändelser (inotify, bara där SRC
+  # ligger på ett lokalt Linux-filsystem) eller polltidur (watch.poll_interval_secs),
+  # plus daglig full avstämning kl. watch.full_reconcile_at i tidszonen TZ (POSIX-sträng;
+  # avbilden saknar zoneinfo). Windows-sökvägar i Docker Desktop (9p) ger inga händelser:
+  # polling, cirka 1 min per 20 000 filer och pass.
+  #   docker compose --profile cpu up -d docmirror-watch-cpu
+  #   docker compose --profile cpu logs -f docmirror-watch-cpu
+  #   docker compose --profile cpu exec docmirror-watch-cpu /docmirror healthcheck --watch
+  docmirror-watch:
+    <<: [*docmirror-watch, *docmirror]
+    profiles: [gpu]
+    environment:
+      <<: [*docmirror-env, *docmirror-watch-env]
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+    depends_on:
+      docling:
+        condition: service_healthy
+      granite-vlm:
+        condition: service_healthy
+      svg-worker:
+        condition: service_healthy
+
+  docmirror-watch-cpu:
+    <<: [*docmirror-watch, *docmirror]
+    profiles: [cpu]
+    environment:
+      <<: [*docmirror-env, *docmirror-watch-env]
+      DOCMIRROR_NO_VLM: "true"
+      DOCMIRROR_NO_SVG: "true"
+    depends_on:
+      docling:
+        condition: service_healthy
+
+  docmirror-watch-cpu-vlm:
+    <<: [*docmirror-watch, *docmirror]
+    profiles: [cpu-vlm, cpu-vlm-vllm]
+    environment:
+      <<: [*docmirror-env, *docmirror-watch-env]
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_NO_SVG: "true"
+      DOCMIRROR_SVG_TIMEOUT_SECS: ${CPU_SVG_TIMEOUT_SECS:-7200}
+    depends_on:
+      docling:
+        condition: service_healthy
+      granite-cpu:
+        condition: service_healthy
+        required: false
+      granite-cpu-vllm:
+        condition: service_healthy
+        required: false
+      svg-cpu:
+        condition: service_healthy
+        required: false
+
+  docmirror-watch-mock:
+    <<: [*docmirror-watch, *docmirror]
+    profiles: [mock]
+    environment:
+      <<: [*docmirror-env, *docmirror-watch-env]
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+    depends_on:
+      docling:
+        condition: service_healthy
+      mock-granite:
+        condition: service_healthy
+      mock-svg:
+        condition: service_healthy
+
+  # Levande test av bevakningen i profilen mock (itest-watch): SRC på en namngiven volym
+  # (ext4 i Docker Desktop, alltså inotify), DST på en tmpfs-volym ägd av 65532.
+  # WATCH_EVENTS=off mäter i stället pollingen (WATCH_POLL_SECS).
+  docmirror-watch-live:
+    <<: [*docmirror-watch, *docmirror]
+    profiles: [mock]
+    command: ["watch", "/src", "/dst", "--settle", "${WATCH_SETTLE_SECS:-2}", "--poll-interval", "${WATCH_POLL_SECS:-60}"]
+    restart: "no"
+    volumes:
+      - type: volume
+        source: watch-live-src
+        target: /src
+        read_only: true
+      - type: volume
+        source: watch-live-dst
+        target: /dst
+      - type: volume
+        source: watch-live-state
+        target: /state
+      - type: bind
+        source: ./config.toml
+        target: /config/config.toml
+        read_only: true
+    environment:
+      <<: [*docmirror-env, *docmirror-watch-env]
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_WATCH_EVENTS: ${WATCH_EVENTS:-auto}
+    healthcheck:
+      test: ["CMD", "/docmirror", "healthcheck", "--watch"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      docling:
+        condition: service_healthy
+      mock-granite:
+        condition: service_healthy
+      mock-svg:
         condition: service_healthy
 
   # -------------------------------------------------------------------------
@@ -670,6 +799,30 @@ services:
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
     command: ["cargo", "test", "--locked", "--test", "vlm_live", "--test", "svg_live", "--", "--ignored", "mock_live", "--nocapture"]
 
+  # Levande test av bevakningen (WP11, testet watch_mock_live): skriver, ändrar och tar
+  # bort filer i docmirror-watch-live:s SRC-volym från den här containern och mäter tiden
+  # tills DST har uppdaterats. WATCH_EXPECT=inotify|polling, WATCH_MAX_LATENCY_SECS.
+  itest-watch:
+    <<: *dev
+    profiles: [mock]
+    depends_on:
+      docmirror-watch-live:
+        condition: service_healthy
+    volumes:
+      - .:/work
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/work/target
+      - watch-live-src:/wsrc
+      - watch-live-dst:/wdst:ro
+      - watch-live-state:/wstate:ro
+    environment:
+      WATCH_SRC: /wsrc
+      WATCH_DST: /wdst
+      WATCH_STATUS: /wstate/watch-status.json
+      WATCH_EXPECT: ${WATCH_EXPECT:-inotify}
+      WATCH_MAX_LATENCY_SECS: ${WATCH_MAX_LATENCY_SECS:-10}
+    command: ["cargo", "test", "--locked", "--test", "watch_live", "--", "--ignored", "watch_mock_live", "--nocapture"]
+
   # Genererar testkorpusen tests/fixtures/corpus/ och tests/fixtures/questions.jsonl
   # (WP2). Python och låsta bibliotek i egen avbild; skriptet bind-monteras.
   fixtures:
@@ -706,3 +859,13 @@ volumes:
   models:
   cargo-registry:
   cargo-target:
+  # Levande bevakningstest (profilen mock). DST är tmpfs ägd av 65532 (docmirror kör som
+  # 65532; en ny ext4-volym på /dst vore root-ägd).
+  watch-live-src:
+  watch-live-dst:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=65532,gid=65532,mode=0755"
+  watch-live-state:

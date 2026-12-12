@@ -70,13 +70,27 @@ skriver `_index.jsonl` vid kontrollpunkter. `text` normaliserar texten.
 
 **Gränssnitt:**
 
-- CLI: `convert`, `evaluate`, `check`, `healthcheck` (slutkod 0, 1, 2 eller 130).
+- CLI: `convert`, `evaluate`, `check`, `watch`, `healthcheck [--watch]` (slutkod 0, 1, 2
+  eller 130).
 - Filer: `/src` läses, `/dst` och `/state` skrivs, `/config/config.toml` läses.
 - HTTP-klienter (`clients::http`: reqwest med rustls, tidsgräns, backoff, semafor per
   tjänst): `clients::docling` mot `docling:5001`, `clients::openai` mot
   `granite-vlm:8000/v1/models` (modellkontroll), `clients::svg` mot
   `svg-worker:8000/v1/chat/completions`.
-- Loggar: JSON på stdout och `<state>/logs/run-<tid>.jsonl`.
+- Loggar: JSON på stdout och `<state>/logs/run-<tid>.jsonl` (`watch`: en fil per dygn,
+  `watch-<datum>.jsonl`).
+
+**Bevakning** (`watch`, WP11): en långlivad loop runt samma pass
+(`pipeline::run_until`). Modulen `watch` har en ren schemaläggare (`watch::scheduler`:
+polltidur från förra passets slut, debounce för händelser, högst ett väntande pass,
+uppskjutna filer, nattlig full avstämning), en inotify-källa i en egen tråd
+(`watch::events`, bara signal, aldrig sanning), filsystemstypen ur
+`/proc/self/mountinfo` (`watch::mountinfo`: inotify bara på lokala Linux-filsystem),
+POSIX-tidszoner utan tidszonsdatabas (`watch::tz`) och statusfilen
+`/state/watch-status.json` (`watch::status`, läses av `healthcheck --watch`). Pipelinen
+fick tre valfria lägen för detta: `min_age` (settle: unga filer skjuts upp och behåller
+sin utdata), `verify_hashes` (full avstämning) och `delete_guard` (spärr mot
+massborttagning). Underlag och mätningar: [utredning-bevakning.md](utredning-bevakning.md).
 
 Mer: [AGENTS.md avsnitt 2, Moduler](../AGENTS.md#moduler-cratesdocmirrorsrc),
 [AGENTS.md avsnitt 4](../AGENTS.md#4-kommandon-allt-i-containrar).
@@ -241,3 +255,10 @@ Mer: [AGENTS.md avsnitt 4](../AGENTS.md#4-kommandon-allt-i-containrar),
 ![Compose-profiler och vilka tjänster de startar](diagrams/profiler.svg)
 
 Kommandona per profil står i [README](../README.md#profiler).
+
+Bevakningstjänsterna (WP11) finns i profilerna `gpu` (`docmirror-watch`), `cpu`
+(`docmirror-watch-cpu`), `cpu-vlm`/`cpu-vlm-vllm` (`docmirror-watch-cpu-vlm`) och `mock`
+(`docmirror-watch-mock`), med `restart: unless-stopped` och hälsokontrollen
+`healthcheck --watch`. Profilen `mock` har dessutom `docmirror-watch-live` och
+`itest-watch` för det levande testet (namngiven volym som `SRC`, tmpfs-volym som `DST`).
+Diagrammet ovan visar inte dem.

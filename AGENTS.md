@@ -23,6 +23,8 @@ Instruktioner för agenter och utvecklare. Underlag: `specifikation.md` (uppdrag
 | `granite-cpu-vllm` | Profilen `cpu-vlm-vllm`: Granite i vLLM:s CPU-avbild, alias `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea…` | Nej |
 | `svg-cpu` | Profilen `cpu-svg`: Unlimited-SVG på CPU (transformers 4.46.3), alias `svg-worker` | Egen, `docker/svg-cpu.Dockerfile` (som `granite-cpu`) | Nej |
 | `docmirror-cpu-vlm`, `docmirror-cpu-svg`, `docmirror-remote`, `docling-remote` | docmirror och docling för profilerna `cpu-vlm`/`cpu-vlm-vllm`, `cpu-svg` och `remote` (WP10) | Som `docmirror` respektive `docling` | Nej |
+| `docmirror-watch`, `-watch-cpu`, `-watch-cpu-vlm`, `-watch-mock` | `docmirror watch /src /dst` som långlivad tjänst (`restart: unless-stopped`, hälsokontroll `healthcheck --watch`) i profilerna `gpu`, `cpu`, `cpu-vlm`/`cpu-vlm-vllm`, `mock` (WP11) | Som `docmirror` | Nej |
+| `docmirror-watch-live`, `itest-watch` | Profilen `mock`: levande bevakningstest (SRC på namngiven volym, DST på tmpfs-volym ägd av 65532) | `docmirror` respektive verktygskedjan | Nej |
 
 `GRANITE_MODEL=500m|2b` (standard `500m`) styr `granite-vlm` (repo, låst revision, flaggor i ett startskript), `docling` (`DOCLING_RS_VLM_MODEL`, fin väg) och `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
 
@@ -34,7 +36,7 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 
 | Modul | Ansvar | WP |
 |---|---|---|
-| `cli` | `clap`-gränssnitt: `convert`, `evaluate`, `check`, `healthcheck` | 1, 9 |
+| `cli` | `clap`-gränssnitt: `convert`, `evaluate`, `check`, `watch`, `healthcheck [--watch]` | 1, 9, 11 |
 | `config` | Typad konfiguration (TOML + standardvärden + överstyrning från miljö/CLI), validering | 1 |
 | `paths` | NFC, kollisioner (`~<6 tecken>`), reserverade namn, `SRC` som sökväg/`file://`, relativa länkar, `source_url` | 3 |
 | `index` | `_index.jsonl`, journal, avstämning, ID-generering | 3 |
@@ -55,6 +57,7 @@ Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` anv�
 | `images` | `ImageProcessor`-söm, `RasterProcessor` (format, dimensioner, tröskel, dedup), `multipage` (flersidig TIFF → PNG per sida), `classify` (diagram/foto), `preprocess` (Unlimited-SVG:s förbehandling), `vector::SvgProcessor` (dedup, `svg-worker`, omförsök, reserv) | 4, 5, 7 |
 | `svg_validate` | Extraktion (`<svg\b.*?</svg>`), XML-validering, `<svg>`-rot, storleksgräns, `<metadata>` | 7 |
 | `evaluate` | `evaluate SRC DST`: `convert` i processen per kombination (backend × modell), `Recorder` (originalraster för vektorassets); `questions` (sök- och spårbarhetstestet, delas med testerna), `metrics` (status, SVG-statistik, bildtext som `<text>`, fakta per `.md`), `render` (`resvg` SVG → PNG), `report` (Markdown) | 8 |
+| `watch` | `watch SRC DST` (WP11): loop runt `pipeline::run_until`; `scheduler` (ren tillståndsmaskin: polltidur, debounce, sammanslagning, uppskjutna filer, full avstämning), `events` (inotify i egen tråd), `mountinfo` (filsystemstyp → inotify ja/nej), `tz` (POSIX TZ, nästa klockslag), `status` (`watch-status.json`, hälsokontroll) | 11 |
 
 ### Dataflöde
 
@@ -156,6 +159,11 @@ GRANITE_MODEL=2b docker compose --profile gpu run --rm docmirror evaluate /src /
 docker compose --profile cpu run --rm docmirror-cpu evaluate /src /dst --no-convert   # bara analys
 
 
+# Bevakning (WP11): långlivad tjänst i stället för nattlig timer (README, "Drift")
+docker compose --profile cpu up -d docmirror-watch-cpu            # gpu: docmirror-watch, mock: docmirror-watch-mock
+docker compose --profile cpu run --rm docmirror-cpu watch /src /dst [--poll-interval SECS] [--settle SECS] [--events auto|on|off] [--no-prune] [--discard-journal]
+docker compose --profile cpu exec docmirror-watch-cpu /docmirror healthcheck --watch
+
 # Validera compose-filen per profil
 docker compose --profile gpu config -q
 ```
@@ -191,6 +199,15 @@ docker compose --profile mock config -q
 
 Antal SVG-anrop: `docker compose --profile mock logs --no-log-prefix mock-svg | grep -c '"event":"chat"'`.
 
+Levande bevakningstest (WP11, profilen `mock`; `docmirror-watch-live` bevakar en namngiven volym, `itest-watch` skapar/ändrar/tar bort filer från en annan container och mäter tiden till `DST`):
+
+```sh
+docker compose --profile mock run --rm itest-watch                                  # inotify (standard)
+WATCH_EVENTS=off WATCH_POLL_SECS=5 docker compose --profile mock up -d --wait --force-recreate docmirror-watch-live
+WATCH_EXPECT=polling WATCH_MAX_LATENCY_SECS=15 docker compose --profile mock run --rm --no-deps itest-watch
+docker compose --profile mock down && docker volume rm docmirror_watch-live-src docmirror_watch-live-dst docmirror_watch-live-state   # inte down -v: det tar även bort state och cargo-volymerna
+```
+
 `svg-worker`-avbilden (bara bygget går att prova utan GPU; basavbilden är cirka 10 GB):
 
 ```sh
@@ -212,15 +229,19 @@ docker compose --profile dev run --rm --no-deps -e DOCLING_URL=http://docling:50
 Release-kontroll (PRD avsnitt 10; release-agenten `.claude/agents/release.md` kör den före tagg och GitHub-release):
 
 ```sh
-scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
+scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
 # sammanfattning: <tmp>/release-check-summary.md, loggar: <tmp>/logs/<steg>.log
 ```
 
 ### Konfiguration
 
-`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`; API-nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY`) och CLI-flaggor.
+`config.toml` i projektroten är en dokumenterad exempelfil som exakt motsvarar standardvärdena (kontrolleras av ett enhetstest). Den monteras på `/config/config.toml`. Prioritet: standardvärden < fil < miljövariabler (`DOCMIRROR_CONFIG`, `DOCMIRROR_SOURCE_URL_BASE`, `DOCMIRROR_NO_SVG`, `DOCMIRROR_NO_VLM`, `DOCMIRROR_VLM_MODEL` (`--model`), `DOCMIRROR_VLM_URL`, `DOCMIRROR_SVG_URL`, `DOCMIRROR_SVG_TIMEOUT_SECS`, `DOCMIRROR_DOCLING_BACKEND`, `DOCMIRROR_LOG_FORMAT`, `DOCMIRROR_LOG_LEVEL`, `DOCMIRROR_WATCH_EVENTS` (`watch --events`), `TZ` (tidszon för `watch.full_reconcile_at`, POSIX-sträng); API-nycklar bara ur miljön: `DOCMIRROR_VLM_API_KEY`, `DOCMIRROR_SVG_API_KEY`) och CLI-flaggor.
 
 `docmirror healthcheck` läser konfigurationen (uttrycklig `--config` måste finnas; annars `/config/config.toml` om den finns, annars standardvärden), validerar den, skriver `ok` och avslutar med kod 0. Vid fel loggas orsaken och koden blir 1.
+
+`docmirror healthcheck --watch` kontrollerar dessutom statusfilen från `watch` (`watch.status_file`, standard `<state_dir>/watch-status.json`): kod 1 om den saknas, om `watch` har stoppat eller om hjärtslaget är äldre än `stale_after_secs` (3 × pollintervallet, minst 300 s).
+
+Avsnittet `[watch]` i `config.toml`: `poll_interval_secs` (60), `settle_secs` (10), `events` (`auto`|`on`|`off`), `event_debounce_ms` (2000), `full_reconcile_at` (`"03:00"` eller `"off"`), `full_reconcile_interval_secs` (0 = klockslaget gäller), `prune` (true), `max_delete_ratio` (0,2), `max_delete_floor` (10), `status_file` (`"watch-status.json"`, relativ till `state_dir`; tom = av).
 
 ## 5. Kodkonventioner
 
@@ -440,3 +461,17 @@ scripts/release-check.sh --allow-dirty --cpu-models
 ```
 
 Öppna frågor WP10: Granite 2B på CPU är inte körd genom docling (bara direkt i Steg 0). `granite-cpu-vllm` är startad i Steg 0 men inte körd genom docmirror. SVG-kvaliteten på CPU är bara prövad på organisationsschemat. Profilen `remote` är testad mot TLS-mockar, inte mot en riktig fjärrtjänst.
+
+## Beslut WP11 (2026-12-11)
+
+Bevakning i stället för nattlig timer (#12, steg 11.1 och 11.3). Underlag: `docs/utredning-bevakning.md`.
+
+1. **Mål:** Linux-värdar och Docker Desktop. Polling fungerar överallt. inotify används bara där monteringen stöder det: `watch::mountinfo` läser filsystemstypen för `/src` ur `/proc/self/mountinfo`. ext2–4, xfs, btrfs, tmpfs, overlay och zfs ger ja. 9p, drvfs, virtiofs, cifs/smb3, nfs och fuse ger nej, och då pollas det bara. `events = auto|on|off` (`--events`, `DOCMIRROR_WATCH_EVENTS`): `auto` följer monteringen, `on` försöker alltid och `off` stänger av.
+2. **Crate `inotify` 0.11 (ISC, `default-features = false`, bara Linux)** i stället för `notify` (CC0-1.0 finns inte i `about.toml`:s lista och drar in mer än vi behöver). Händelserna läses icke-blockerande i en egen tråd. Bevakningen är rekursiv, nya kataloger läggs till och samma filter som crawlern gäller (`Filters::skips_dir`/`ignores_change`). Vid `IN_Q_OVERFLOW` körs en inkrementell pass direkt. Når vi `max_user_watches` eller fd-gränsen (ENOSPC/EMFILE/ENOMEM) loggas en varning och det blir bara polling. Debounce är `event_debounce_ms` (2000) och skjuts upp högst 5 × debounce.
+3. **`watch` ersätter den nattliga timern** och gör själv en fullständig avstämning med SHA-256 (`RunOptions::verify_hashes`), varje dag vid `full_reconcile_at` lokal tid eller var `full_reconcile_interval_secs`. Tidszonen kommer ur `TZ`. Det kan vara en POSIX-sträng (det enda som fungerar i `FROM scratch`, compose sätter `WATCH_TZ` som standard till `CET-1CEST,M3.5.0,M10.5.0/3`), en zoneinfo-fil eller `/etc/localtime`. Annars används UTC med en varning. Vid omställning till sommartid gäller normaltid, och vid dubbeltimmen den första.
+4. **Schemaläggaren** (`watch::scheduler`) är en ren tillståndsmaskin: polltimer, händelser, uppskjutna filer och full avstämning. Utlösare som kommer under en pass slås ihop till en pass. Filer som är yngre än `settle_secs` skjuts upp (`RunOptions::min_age`, `Summary::deferred`) och räknas inte som försvunna. Ny pass sker när den yngsta är gammal nog.
+5. **Spärr mot massborttagning** (`pipeline::DeleteGuard`, bara i `watch`): borttagningar av försvunna källor hoppas över när de är fler än `max(max_delete_floor, max_delete_ratio × antal doc-poster)`, eller när källan är tom men indexet inte är det, till exempel en montering som försvann. Undantagna filer tas fortfarande bort. Orsaken står i `Summary::delete_guard` och i statusfilen. `convert --prune` är oförändrat.
+6. **Drift:** en statusrad per pass (`watch pass finished`), daglig logg `<state>/logs/watch-<UTC-datum>.jsonl`, statusfil `watch-status.json` (atomisk, hjärtslag var 30:e s) och `healthcheck --watch`. SIGTERM när `watch` väntar ger slutkod 0. Avbryts en pass skrivs kontrollpunkt och slutkoden blir 130. Tillfälliga fel (källan saknas, crawl, Docling nås inte) räknas i `consecutive_errors` och `watch` fortsätter. Fatala fel stoppar med kod 1. Compose: `restart: unless-stopped`, `init: true`, `stop_grace_period: 90s`.
+7. **Uppmätt** (utvecklingsmaskinen): i processen inotify cirka 0,3 s (debounce 200 ms) mot polling cirka 1,0 s (poll 1 s). Levande test i `mock` (settle 2 s, debounce 2 s): inotify ny/ändrad/borttagen fil 2,1/2,1/2,1 s. Polling med 5 s: 2,3/3,9/5,0 s. Windows-bindmontering (9p) blir bara polling, som det ska.
+
+Öppna frågor WP11: 11.2 (modellgrind, `docmirror-watch` i `gpu` beror fortfarande på friska modelltjänster) och 11.4 återstår. Kostnaden för polling över SMB/NFS på stora träd är inte uppmätt. inotify på overlay är bara provat i containern med namngiven volym.

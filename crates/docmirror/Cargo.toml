@@ -39,6 +39,9 @@ image.workspace = true
 quick-xml.workspace = true
 resvg.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+inotify.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 yaml-rust2.workspace = true

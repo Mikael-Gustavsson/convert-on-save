@@ -237,6 +237,30 @@ impl Filters {
         &self.ignored_dirs
     }
 
+    /// Sant om crawlningen aldrig går ner i katalogen `rel` med namnet `name` (dold utan
+    /// `include_hidden`, eller `exclude`). Används av inotify-källan i `watch`, så att
+    /// sådana kataloger inte får någon watch.
+    pub fn skips_dir(&self, name: &str, rel: &str) -> bool {
+        (name.starts_with('.') && !self.include_hidden) || self.is_excluded_path(rel)
+    }
+
+    /// Sant om en ändring av posten `rel` (relativt `SRC`, sista ledet `name`) inte kan
+    /// påverka resultatet: temporär fil, dold post eller undantagen sökväg. Markörfilen
+    /// räknas alltid (den ändrar vad som undantas).
+    pub fn ignores_change(&self, name: &str, rel: &str, is_dir: bool) -> bool {
+        if self.is_marker(name) {
+            return false;
+        }
+        (!is_dir && self.is_temp(name))
+            || (name.starts_with('.') && !self.include_hidden)
+            || self.is_excluded_path(rel)
+    }
+
+    /// Om symlänkar följs.
+    pub fn follows_symlinks(&self) -> bool {
+        self.follow_symlinks
+    }
+
     fn is_temp(&self, name: &str) -> bool {
         self.temp.is_match(self.key(name))
     }
