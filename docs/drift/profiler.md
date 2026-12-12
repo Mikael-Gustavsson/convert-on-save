@@ -1,78 +1,78 @@
-# Compose-profiler och tjänster
+# Compose profiles and services
 
-Syfte: vilka tjänster `compose.yaml` har, vilken profil som startar vad och vilka profiler som får kombineras.
+Purpose: which services `compose.yaml` has, which profile starts what and which profiles may be combined.
 
-## Tjänster
+## Services
 
-| Tjänst | Ansvar | Avbild | GPU |
+| Service | Responsibility | Image | GPU |
 |---|---|---|---|
-| `docmirror` (`-cpu`, `-py`) | Crawl, routing, hashning, HTTP-anrop, SVG-validering, skrivning, index, journal, loggar, utvärdering | Egen, Rust, statisk musl-binär, `FROM scratch`, `USER 65532:65532` | Nej |
-| `docling` | Dokumentkonvertering (native och VLM-väg), bildextraktion, bildklassificering, OCR | `ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d0052…` | Nej (CPU-avbild) |
-| `docling-py` | Alternativ backend (profil `docling-py`) | `quay.io/docling-project/docling-serve-cpu:v1.41.0@sha256:01150ae3…` | Nej |
-| `granite-vlm` | Granite Docling V2 bakom OpenAI-kompatibelt API | `vllm/vllm-openai:v0.35.0@sha256:626d4b15…` | Ja |
-| `svg-worker` | Unlimited-SVG bakom OpenAI-kompatibelt API | Egen, `docker/svg-worker.Dockerfile` på `vllm/vllm-openai:v0.33.0@sha256:d825baf9…` + processor-patch vid build | Ja |
-| `fetch-models` | Engångsjobb: laddar ner låsta modellrevisioner till volymen `models` | `vllm/vllm-openai:v0.35.0` | Nej |
-| `mock-granite`, `mock-svg` | Profilen `mock`: OpenAI-kompatibla mockar av `granite-vlm`/`svg-worker` (nätverksalias med samma namn) | Egen, `crates/mock-openai`, `FROM scratch` (steget `mock-openai` i `docker/docmirror.Dockerfile`, 1,3 MB) | Nej |
-| `granite-cpu` | Profilen `cpu-vlm`: Granite Docling V2 på CPU (transformers 5.23.0), nätverksalias `granite-vlm` | Egen, `docker/granite-cpu.Dockerfile` på `python:3.12-slim@sha256:5b5fe805…`, `USER 65532:65532`, skrivskyddad | Nej |
-| `granite-cpu-vllm` | Profilen `cpu-vlm-vllm`: Granite i vLLM:s CPU-avbild, alias `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea…` | Nej |
-| `svg-cpu` | Profilen `cpu-svg`: Unlimited-SVG på CPU (transformers 4.46.3), alias `svg-worker` | Egen, `docker/svg-cpu.Dockerfile` (som `granite-cpu`) | Nej |
-| `docmirror-cpu-vlm`, `docmirror-cpu-svg`, `docmirror-remote`, `docling-remote` | docmirror och docling för profilerna `cpu-vlm`/`cpu-vlm-vllm`, `cpu-svg` och `remote` (WP10) | Som `docmirror` respektive `docling` | Nej |
-| `docmirror-watch`, `-watch-cpu`, `-watch-cpu-vlm`, `-watch-mock` | `docmirror watch /src /dst` som långlivad tjänst (`restart: unless-stopped`, hälsokontroll `healthcheck --watch`) i profilerna `gpu`, `cpu`, `cpu-vlm`/`cpu-vlm-vllm`, `mock` (WP11) | Som `docmirror` | Nej |
-| `docmirror-watch-live`, `itest-watch` | Profilen `mock`: levande bevakningstest (SRC på namngiven volym, DST på tmpfs-volym ägd av 65532) | `docmirror` respektive verktygskedjan | Nej |
+| `docmirror` (`-cpu`, `-py`) | Crawl, routing, hashing, HTTP calls, SVG validation, writing, index, journal, logs, evaluation | Own, Rust, static musl binary, `FROM scratch`, `USER 65532:65532` | No |
+| `docling` | Document conversion (native and VLM route), image extraction, image classification, OCR | `ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d0052…` | No (CPU image) |
+| `docling-py` | Alternative backend (profile `docling-py`) | `quay.io/docling-project/docling-serve-cpu:v1.41.0@sha256:01150ae3…` | No |
+| `granite-vlm` | Granite Docling V2 behind an OpenAI-compatible API | `vllm/vllm-openai:v0.35.0@sha256:626d4b15…` | Yes |
+| `svg-worker` | Unlimited-SVG behind an OpenAI-compatible API | Own, `docker/svg-worker.Dockerfile` on `vllm/vllm-openai:v0.33.0@sha256:d825baf9…` + processor patch at build | Yes |
+| `fetch-models` | One-off job: downloads locked model revisions to the `models` volume | `vllm/vllm-openai:v0.35.0` | No |
+| `mock-granite`, `mock-svg` | The `mock` profile: OpenAI-compatible mocks of `granite-vlm`/`svg-worker` (network aliases with the same names) | Own, `crates/mock-openai`, `FROM scratch` (the `mock-openai` stage in `docker/docmirror.Dockerfile`, 1.3 MB) | No |
+| `granite-cpu` | The `cpu-vlm` profile: Granite Docling V2 on CPU (transformers 5.23.0), network alias `granite-vlm` | Own, `docker/granite-cpu.Dockerfile` on `python:3.12-slim@sha256:5b5fe805…`, `USER 65532:65532`, read-only | No |
+| `granite-cpu-vllm` | The `cpu-vlm-vllm` profile: Granite in vLLM's CPU image, alias `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea…` | No |
+| `svg-cpu` | The `cpu-svg` profile: Unlimited-SVG on CPU (transformers 4.46.3), alias `svg-worker` | Own, `docker/svg-cpu.Dockerfile` (like `granite-cpu`) | No |
+| `docmirror-cpu-vlm`, `docmirror-cpu-svg`, `docmirror-remote`, `docling-remote` | docmirror and docling for the profiles `cpu-vlm`/`cpu-vlm-vllm`, `cpu-svg` and `remote` (WP10) | Like `docmirror` and `docling` respectively | No |
+| `docmirror-watch`, `-watch-cpu`, `-watch-cpu-vlm`, `-watch-mock` | `docmirror watch /src /dst` as a long-lived service (`restart: unless-stopped`, healthcheck `healthcheck --watch`) in the profiles `gpu`, `cpu`, `cpu-vlm`/`cpu-vlm-vllm`, `mock` (WP11) | Like `docmirror` | No |
+| `docmirror-watch-live`, `itest-watch` | The `mock` profile: live watch test (SRC on a named volume, DST on a tmpfs volume owned by 65532) | `docmirror` and the toolchain respectively | No |
 
-`GRANITE_MODEL=500m|2b` (standard `500m`) styr `granite-vlm` (repo, låst revision, flaggor i ett startskript), `docling` (`DOCLING_RS_VLM_MODEL`, fin väg) och `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
+`GRANITE_MODEL=500m|2b` (default `500m`) controls `granite-vlm` (repo, locked revision, flags in a start script), `docling` (`DOCLING_RS_VLM_MODEL`, fine route) and `docmirror` (`DOCMIRROR_VLM_MODEL` = `--model`).
 
-`MODEL_GATE=none|vllm-sleep` (standard `none`, profilerna `gpu` och `mock`, WP11.2) startar `granite-vlm` och `svg-worker` med vLLM:s sömnläge (`--enable-sleep-mode`, `VLLM_SERVER_DEV_MODE=1`) och sätter `DOCMIRROR_MODEL_GATE`, så att `docmirror` väcker dem före arbete och söver dem efter tomgång ([0120](../beslut/0120-modellgrind-vllm-somn.md)). Mockarna har alltid sömn-API:t.
+`MODEL_GATE=none|vllm-sleep` (default `none`, profiles `gpu` and `mock`, WP11.2) starts `granite-vlm` and `svg-worker` with vLLM's sleep mode (`--enable-sleep-mode`, `VLLM_SERVER_DEV_MODE=1`) and sets `DOCMIRROR_MODEL_GATE`, so that `docmirror` wakes them before work and puts them to sleep after idling ([0120](../beslut/0120-modellgrind-vllm-somn.md)). The mocks always have the sleep API.
 
-Nätverk: `backend` är `internal: true` (ingen utgående trafik); `egress` används bara av `fetch-models` och `remote` bara av `docmirror-remote`/`docling-remote` (profilen `remote`). Volymer: `models` (vikter, delas av GPU-tjänsterna, som körs med `HF_HUB_OFFLINE=1`), `state` (journal, loggar, rapporter, cache), samt bind-monteringar `/src:ro` och `/dst`.
+Networks: `backend` is `internal: true` (no outgoing traffic); `egress` is used only by `fetch-models`, and `remote` only by `docmirror-remote`/`docling-remote` (the `remote` profile). Volumes: `models` (weights, shared by the GPU services, which run with `HF_HUB_OFFLINE=1`), `state` (journal, logs, reports, cache), plus bind mounts `/src:ro` and `/dst`.
 
-## Profiler
+## Profiles
 
-| Profil | Innehåll |
+| Profile | Contents |
 |---|---|
-| `gpu` | `docmirror` + `docling` + `granite-vlm` + `svg-worker` (full körning) |
-| `cpu` | `docmirror-cpu` + `docling` på CPU; ingen VLM, ingen SVG (implicit) |
-| `docling-py` | `docmirror-py` + `docling-py` (Python-docling-serve i stället för Rust-porten) |
-| `fetch-models` | engångsjobb som laddar ner modellvikter till volymen `models` |
-| `dev` | `fmt`, `lint`, `test`, `itest`, `fixtures` (verktygskedjan i container, källkoden bind-monterad; `itest` startar `docling`) |
+| `gpu` | `docmirror` + `docling` + `granite-vlm` + `svg-worker` (full run) |
+| `cpu` | `docmirror-cpu` + `docling` on CPU; no VLM, no SVG (implicit) |
+| `docling-py` | `docmirror-py` + `docling-py` (Python docling-serve instead of the Rust port) |
+| `fetch-models` | one-off job that downloads model weights to the `models` volume |
+| `dev` | `fmt`, `lint`, `test`, `itest`, `fixtures` (the toolchain in a container, source code bind-mounted; `itest` starts `docling`) |
 | `mock` | `docmirror-mock` + `docling` + `mock-granite` + `mock-svg`, `itest-mock`, `docmirror-watch-mock`, `docmirror-watch-live`, `itest-watch` |
-| `cpu-vlm` | `docmirror-cpu-vlm` + `docling` + `granite-cpu` (alias `granite-vlm`), SVG av |
-| `cpu-svg` | `svg-cpu` (alias `svg-worker`) + `docmirror-cpu-svg`, VLM av |
-| `cpu-vlm-vllm` | som `cpu-vlm` men `granite-cpu-vllm` (7–8 GiB RAM) |
-| `remote` | `docmirror-remote` + `docling-remote` mot fjärrmotorer (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`, API-nycklar ur miljön); nätverket `remote` har utgående trafik |
+| `cpu-vlm` | `docmirror-cpu-vlm` + `docling` + `granite-cpu` (alias `granite-vlm`), SVG off |
+| `cpu-svg` | `svg-cpu` (alias `svg-worker`) + `docmirror-cpu-svg`, VLM off |
+| `cpu-vlm-vllm` | like `cpu-vlm` but `granite-cpu-vllm` (7–8 GiB RAM) |
+| `remote` | `docmirror-remote` + `docling-remote` against remote engines (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`, API keys from the environment); the `remote` network has outgoing traffic |
 
-## Giltiga kombinationer
+## Valid combinations
 
-- En av `gpu`, `cpu`, `cpu-vlm`, `cpu-vlm-vllm`, `mock`, `docling-py`, `remote`.
-- `cpu-svg` ensam eller med `cpu-vlm`/`cpu-vlm-vllm`; kör då `docmirror-cpu-vlm` med `-e DOCMIRROR_NO_SVG=false`.
-- `dev` med vilken som helst. Kombinera inte `mock` med `gpu`, och inte `gpu`/`cpu` med `docling-py`.
-- På 16 GB RAM inte `cpu-vlm-vllm` tillsammans med `cpu-svg`.
-- Alla profiler och de två kombinationerna ska klara `docker compose --profile <p> config -q` (release-kontrollens steg b). Huvudet i `compose.yaml` har samma lista.
+- One of `gpu`, `cpu`, `cpu-vlm`, `cpu-vlm-vllm`, `mock`, `docling-py`, `remote`.
+- `cpu-svg` alone or with `cpu-vlm`/`cpu-vlm-vllm`; then run `docmirror-cpu-vlm` with `-e DOCMIRROR_NO_SVG=false`.
+- `dev` with any of them. Do not combine `mock` with `gpu`, nor `gpu`/`cpu` with `docling-py`.
+- On 16 GB RAM, not `cpu-vlm-vllm` together with `cpu-svg`.
+- All profiles and the two combinations must pass `docker compose --profile <p> config -q` (step b of the release check). The header of `compose.yaml` has the same list.
 
-## Beslut
+## Decisions
 
-En tjänst per profil [0014](../beslut/0014-en-docmirror-tjanst-per-profil.md), `docling-py` som `docling` [0015](../beslut/0015-docling-py-alias-docling.md), ogiltiga standardsökvägar [0016](../beslut/0016-src-dst-ogiltigt-standardvarde.md), `docling` i `dev` [0053](../beslut/0053-compose-docling-i-dev.md), profilen `mock` [0061](../beslut/0061-profilen-mock.md), CPU- och fjärrprofiler [0108](../beslut/0108-compose-profiler-cpu-och-remote.md), `GRANITE_MODEL` [0054](../beslut/0054-modellval-granite-model.md), bevakningstjänsterna [0117](../beslut/0117-watch-drift.md), avbilderna [docker/docs/avbilder.md](../../docker/docs/avbilder.md).
+One service per profile [0014](../beslut/0014-en-docmirror-tjanst-per-profil.md), `docling-py` as `docling` [0015](../beslut/0015-docling-py-alias-docling.md), invalid default paths [0016](../beslut/0016-src-dst-ogiltigt-standardvarde.md), `docling` in `dev` [0053](../beslut/0053-compose-docling-i-dev.md), the `mock` profile [0061](../beslut/0061-profilen-mock.md), CPU and remote profiles [0108](../beslut/0108-compose-profiler-cpu-och-remote.md), `GRANITE_MODEL` [0054](../beslut/0054-modellval-granite-model.md), the watch services [0117](../beslut/0117-watch-drift.md), the images [docker/docs/avbilder.md](../../docker/docs/avbilder.md).
 
-## Modellerna på CPU: uppmätta tider
+## The models on CPU: measured times
 
-Granite Docling V2 och Unlimited-SVG körs på CPU i egna små avbilder (`granite-cpu`, `svg-cpu`: Python med låsta CPU-hjul, användare 65532, skrivskyddat filsystem, vikter från volymen `models`). Uppmätt med Docker Desktop (8 vCPU, 15 GiB, ingen GPU):
+Granite Docling V2 and Unlimited-SVG run on CPU in their own small images (`granite-cpu`, `svg-cpu`: Python with locked CPU wheels, user 65532, read-only file system, weights from the `models` volume). Measured with Docker Desktop (8 vCPU, 15 GiB, no GPU):
 
-| Vad | Tid | RAM |
+| What | Time | RAM |
 |---|---|---|
-| Granite 500M (`granite-cpu`), laddning | 8 s | 0,75 GiB |
-| Granite 500M, lätt sida (skannat avtal) | 13–17 s per sida | 0,75 GiB |
-| Granite 500M, tät sida | cirka 130 s | 0,75 GiB |
-| `skannat-avtal.pdf` (2 sidor), hela vägen genom docling | 33 s | |
-| Unlimited-SVG (`svg-cpu`), laddning | 43–46 s | topp cirka 13 GiB, sedan 2,3 GiB |
-| Unlimited-SVG, enkelt organisationsschema (640 token) | 100 s (6–7 token/s) | cirka 5 GiB |
-| Unlimited-SVG, komplext diagram (5–15k token) | 15–80 min | |
+| Granite 500M (`granite-cpu`), loading | 8 s | 0.75 GiB |
+| Granite 500M, light page (scanned contract) | 13–17 s per page | 0.75 GiB |
+| Granite 500M, dense page | about 130 s | 0.75 GiB |
+| `skannat-avtal.pdf` (2 pages), all the way through docling | 33 s | |
+| Unlimited-SVG (`svg-cpu`), loading | 43–46 s | peak about 13 GiB, then 2.3 GiB |
+| Unlimited-SVG, simple org chart (640 tokens) | 100 s (6–7 tokens/s) | about 5 GiB |
+| Unlimited-SVG, complex diagram (5–15k tokens) | 15–80 min | |
 
-Granite på CPU duger alltså för skannade dokument. SVG på CPU passar för få diagram och lång tidsgräns (`CPU_SVG_TIMEOUT_SECS`, standard 7200 s). Rekommenderade tidsgränser: `DOCLING_VLM_TIMEOUT=600` för 500M och 1200 för 2B (`GRANITE_MODEL=2b`, `GRANITE_CPU_MEM_LIMIT=8g`). `GRANITE_IDLE_UNLOAD_SECS`/`SVG_IDLE_UNLOAD_SECS` släpper modellen ur minnet efter tomgång. Utvärdering: [reports/eval-2026-12-11-cpu-vlm.md](../../reports/eval-2026-12-11-cpu-vlm.md).
+Granite on CPU is thus good enough for scanned documents. SVG on CPU suits a few diagrams and a long timeout (`CPU_SVG_TIMEOUT_SECS`, default 7200 s). Recommended timeouts: `DOCLING_VLM_TIMEOUT=600` for 500M and 1200 for 2B (`GRANITE_MODEL=2b`, `GRANITE_CPU_MEM_LIMIT=8g`). `GRANITE_IDLE_UNLOAD_SECS`/`SVG_IDLE_UNLOAD_SECS` release the model from memory after idling. Evaluation: [reports/eval-2026-12-11-cpu-vlm.md](../../reports/eval-2026-12-11-cpu-vlm.md).
 
-## Fjärrmotorer
+## Remote engines
 
-Profilen `remote` skickar VLM- och SVG-anropen till en annan maskin (t.ex. en GPU-server med vLLM, eller `granite-cpu`/`svg-cpu` med `API_KEY`) bakom ett OpenAI-kompatibelt API. Sätt `REMOTE_VLM_URL`, `REMOTE_SVG_URL`, `REMOTE_VLM_API_KEY` och `REMOTE_SVG_API_KEY` i `.env`. Nycklarna skickas som `Authorization: Bearer`, läses bara ur miljön (`DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`) och loggas aldrig. `https://` fungerar direkt för certifikat från publika CA:er (Mozillas rötter är inbyggda). Har du en egen CA: montera PEM-filen och sätt `SSL_CERT_FILE` (eller `http.extra_ca_file` i `config.toml`). Bara `docmirror-remote` och `docling-remote` når nätverket `remote`. `backend` förblir internt.
+The `remote` profile sends the VLM and SVG calls to another machine (e.g. a GPU server with vLLM, or `granite-cpu`/`svg-cpu` with `API_KEY`) behind an OpenAI-compatible API. Set `REMOTE_VLM_URL`, `REMOTE_SVG_URL`, `REMOTE_VLM_API_KEY` and `REMOTE_SVG_API_KEY` in `.env`. The keys are sent as `Authorization: Bearer`, are read only from the environment (`DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`) and are never logged. `https://` works out of the box for certificates from public CAs (Mozilla's roots are built in). If you have your own CA: mount the PEM file and set `SSL_CERT_FILE` (or `http.extra_ca_file` in `config.toml`). Only `docmirror-remote` and `docling-remote` reach the `remote` network. `backend` stays internal.
 
-## Den fristående stacken
+## The standalone stack
 
-[`deploy/compose.yaml`](../../deploy/compose.yaml) är användarens fil i releasen ([0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md)): `docmirror` (`watch`) och `docling` utan profil, `granite-cpu` i profilen `vlm`, `svg-cpu` i profilen `svg`, `fetch-models` i profilen `fetch-models`. Avbilderna hämtas från ghcr.io; inget byggs. GPU, `remote`, `mock`, `docling-py` och `dev` finns bara i repots `compose.yaml`. En ändring av `docling` eller modelltjänsterna här ska också göras där.
+[`deploy/compose.yaml`](../../deploy/compose.yaml) is the user's file in the release ([0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md)): `docmirror` (`watch`) and `docling` without a profile, `granite-cpu` in the `vlm` profile, `svg-cpu` in the `svg` profile, `fetch-models` in the `fetch-models` profile. The images are pulled from ghcr.io; nothing is built. GPU, `remote`, `mock`, `docling-py` and `dev` exist only in the repo's `compose.yaml`. A change to `docling` or the model services here must also be made there.
