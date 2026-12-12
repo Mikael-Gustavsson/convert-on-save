@@ -537,6 +537,8 @@ konvertering (sekunder) + väckning (under 1 s med sömn, minuter med kallstart)
 | **11.4 svcctl + socket-proxy** | ny crate `svcctl` (`FROM scratch`, steget `svcctl` i Dockerfile), vitlista, `/health`-väntan, profilen `idle-stop`, gate-backend `svcctl` | Integrationstest med proxyn: start/stopp av `mock-svg`, nekad start av icke-vitlistad container, nekad `containers/create` | 3–4 dagar |
 | **11.5 Drift och dokumentation** | README (drift: bevakning i stället för/utöver timer), arkitektur.md, AGENTS.md (moduler, beslut: inotify-crate, dev-mode), release-check-steg för `watch` i `mock` | release-check grön | 1–2 dagar |
 
+> **Uppdatering 2026-12-12:** 11.4 är struken ([beslut 0119](beslut/0119-ingen-svcctl.md)) och den nattliga timern är borttagen helt ([beslut 0118](beslut/0118-ingen-nattlig-timer.md)).
+
 Totalt cirka **12–16 dagar**. 11.1 ger störst nytta ensamt (minuter i stället för ett
 dygn) och kräver inga nya beroenden. 11.2 är billigt och viktigt i GPU-profilen. 11.3 och
 11.4 behövs bara för lokal Linux-disk respektive CPU-modeller.

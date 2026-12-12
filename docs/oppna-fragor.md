@@ -32,6 +32,6 @@ Syfte: allt som ännu inte är verifierat eller beslutat, grupperat efter vad so
 
 ## Bevakning (WP11)
 
-- 11.2 (modellgrind, `docmirror-watch` i `gpu` beror fortfarande på friska modelltjänster) och 11.4 återstår.
+- 11.2 (modellgrind, `docmirror-watch` i `gpu` beror fortfarande på friska modelltjänster) återstår; 11.4 är struken (beslut 0119).
 - Kostnaden för polling över SMB/NFS på stora träd är inte uppmätt.
 - inotify på overlay är bara provat i containern med namngiven volym.
