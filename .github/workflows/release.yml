@@ -18,6 +18,7 @@ on:
 permissions:
   contents: write
   packages: write
+  actions: read
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag }}
@@ -38,6 +39,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+          fetch-depth: 0
+      # Beslut 0124: release-kontrollen ska ha lyckats på GitHub för taggens commit, eller
+      # för en commit där skillnaden bara är dokumentation.
+      - name: release-kontrollen är grön
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/release-gate.sh "$TAG"
       - id: v
         name: tagg, Cargo.toml och deploy/compose.yaml stämmer
         run: |
