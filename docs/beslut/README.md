@@ -131,3 +131,4 @@ Regressionstester för granskningsfixarna heter `review_NN_*` (NN = fyndets numm
 | 0121 | [Leverans: avbilder på ghcr.io och en fristående compose-fil](0121-leverans-ghcr-och-fristaende-compose.md) | Release | 2026-12-12 | Gällande, delvis ersatt av [0123](0123-gpu-compose-for-anvandare.md) |
 | 0122 | [Användardokumentation på engelska](0122-dokumentation-pa-engelska.md) | Dokumentation | 2026-12-12 | Gällande |
 | 0123 | [GPU som vanligt körsätt: fristående compose-fil för GPU](0123-gpu-compose-for-anvandare.md) | Release | 2026-12-12 | Gällande |
+| 0124 | [Release-kontrollen körs på GitHub](0124-release-kontroll-pa-github.md) | Release | 2026-12-12 | Gällande |
