@@ -8,62 +8,14 @@ separat med `schema` i `_meta`-posten.
 
 ## [Ej släppt]
 
-### Tillagt
-
-- **WP11 steg 11.2 (#12):** modellgrind (`clients::gate`) som väcker `granite-vlm` och
-  `svg-worker` med vLLM:s sömnläge innan VLM- eller SVG-arbete skickas och söver dem
-  (`POST /sleep?level=1&mode=wait`) efter `idle_secs` utan anrop. Nya avsnitt
-  `[vlm.gate]` och `[svg.gate]` (`backend = "none"|"vllm-sleep"`, `idle_secs`,
-  `wake_timeout_secs`), flaggan `--model-gate` (`DOCMIRROR_MODEL_GATE`) och
-  `convert --sleep-after`. En tjänst som inte vaknar ger `needs_retry`. Compose:
-  `MODEL_GATE=vllm-sleep` startar `granite-vlm` och `svg-worker` med
-  `--enable-sleep-mode` och `VLLM_SERVER_DEV_MODE=1` (standard `none`). `mock-openai`
-  har `/sleep`, `/wake_up` och `/is_sleeping` (`MOCK_WAKE_DELAY_MS`,
-  `MOCK_START_ASLEEP`). Inte verifierat på GPU (`gpu_live_sleep`). Steg 11.4
-  (`svcctl`) är struket (beslut 0119), och nattlig körning med timer stöds inte längre
-  (beslut 0118).
-- **WP11 (#12, steg 11.1 och 11.3):** `docmirror watch SRC DST`, långlivad bevakning som
-  ersätter den nattliga timern: pass vid start, vid filhändelser (inotify, bara på lokala
-  Linux-filsystem enligt `/proc/self/mountinfo`; craten `inotify`, ISC) och med polltidur
-  (`watch.poll_interval_secs`, 60 s), settle-tid (`watch.settle_secs`, 10 s: unga filer
-  skjuts upp och behåller sin utdata), högst ett väntande pass, daglig full avstämning med
-  SHA-256 (`watch.full_reconcile_at`, 03:00 lokal tid enligt POSIX-`TZ`, eller
-  `full_reconcile_interval_secs`), spärr mot massborttagning (`max_delete_ratio` 0,2,
-  `max_delete_floor` 10, tomt `SRC`), statusfil `/state/watch-status.json`, en körlogg
-  per dygn och SIGTERM med kontrollpunkt. Nytt avsnitt `[watch]` i `config.toml`.
-- `docmirror healthcheck --watch`: kod 1 om statusfilen saknas eller är inaktuell.
-- Compose: `docmirror-watch`, `docmirror-watch-cpu`, `docmirror-watch-cpu-vlm`,
-  `docmirror-watch-mock` (`restart: unless-stopped`), samt `docmirror-watch-live` och
-  `itest-watch` (levande test i profilen `mock`). README: drift med `watch`; nattlig timer
-  (systemd, Schemaläggaren) stöds inte längre (beslut 0118).
-- `scripts/release-check.sh --watch` (steg j): levande test med inotify och med polling,
-  och slutkod 0 efter SIGTERM.
-- **WP10 (#11):** Granite Docling V2 och Unlimited-SVG på CPU, i egna avbilder
-  `granite-cpu` och `svg-cpu` (python-slim, låsta CPU-hjul, användare 65532,
-  skrivskyddade, pytest i byggsteget `test`). Nya profiler: `cpu-vlm`, `cpu-svg`,
-  `cpu-vlm-vllm` (Granite i `vllm/vllm-openai-cpu`) och `remote` (fjärrmotorer över
-  nätverket `remote`). `mem_limit` per modelltjänst.
-- Fjärrmotorer: `vlm.api_key`/`svg.api_key` ur `DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`
-  (Bearer, loggas aldrig), `--vlm-url`, `--svg-url`, `--svg-timeout-secs`. https med
-  Mozillas rötter inbyggda (`webpki-roots`), `SSL_CERT_FILE` och `http.extra_ca_file`.
-- `scripts/release-check.sh --cpu-models`: profilen `cpu-vlm` med riktig Granite 500M på
-  CPU (frågor, VLM-väg med `page=1`/`page=2`, invarianter). Steg b validerar alla tio
-  profiler och två kombinationer.
-- Rapporten `reports/eval-2026-12-11-cpu-vlm.md`.
-
-### Rättat
-
-- En flersidig PDF på VLM-vägen fick bara en sidmarkör, eftersom docling-rs VLM-väg ger tom
-  proveniens. Nu konverteras den sida för sida (`pages=N-N`) och varje sida får
-  `page=N`. Misslyckas en sida blir dokumentet `partial`. `mock-openai` svarar med
-  `<location>`-markörer.
-
-## [0.1.0] - 2026-12-11
+## [0.1.0] - 2026-12-12
 
 Första versionen (PoC): ett skrivskyddat källträd speglas till Markdown med SVG-bilder och
-ett metadataindex, sökbart med `rg` utan vektordatabas. Verifierad på CPU och mot mockar;
-GPU-delarna (Granite Docling V2, Unlimited-SVG) är definierade men inte körda på GPU (se
-Kända begränsningar).
+ett metadataindex, sökbart med `rg` utan vektordatabas. Speglingen körs som en långlivad
+bevakning (`docmirror watch`) eller som engångskörning (`convert`). Modellerna kan köras på
+GPU, på CPU eller på en fjärrmaskin. Verifierad på CPU och mot mockar; GPU-delarna
+(Granite Docling V2, Unlimited-SVG, vLLM:s sömnläge) är definierade men inte körda på GPU
+(se Kända begränsningar).
 
 ### Tillagt
 
@@ -115,6 +67,54 @@ Kända begränsningar).
   - Ignorerat GPU-test `gpu_live_svg` (riktig `svg-worker`).
   - `README.md` och den här ändringsloggen.
 
+- **WP11 steg 11.2 (#12):** modellgrind (`clients::gate`) som väcker `granite-vlm` och
+  `svg-worker` med vLLM:s sömnläge innan VLM- eller SVG-arbete skickas och söver dem
+  (`POST /sleep?level=1&mode=wait`) efter `idle_secs` utan anrop. Nya avsnitt
+  `[vlm.gate]` och `[svg.gate]` (`backend = "none"|"vllm-sleep"`, `idle_secs`,
+  `wake_timeout_secs`), flaggan `--model-gate` (`DOCMIRROR_MODEL_GATE`) och
+  `convert --sleep-after`. En tjänst som inte vaknar ger `needs_retry`. Compose:
+  `MODEL_GATE=vllm-sleep` startar `granite-vlm` och `svg-worker` med
+  `--enable-sleep-mode` och `VLLM_SERVER_DEV_MODE=1` (standard `none`). `mock-openai`
+  har `/sleep`, `/wake_up` och `/is_sleeping` (`MOCK_WAKE_DELAY_MS`,
+  `MOCK_START_ASLEEP`). Inte verifierat på GPU (`gpu_live_sleep`). Steg 11.4
+  (`svcctl`) är struket (beslut 0119), och nattlig körning med timer stöds inte längre
+  (beslut 0118).
+- **WP11 (#12, steg 11.1 och 11.3):** `docmirror watch SRC DST`, långlivad bevakning som
+  ersätter den nattliga timern: pass vid start, vid filhändelser (inotify, bara på lokala
+  Linux-filsystem enligt `/proc/self/mountinfo`; craten `inotify`, ISC) och med polltidur
+  (`watch.poll_interval_secs`, 60 s), settle-tid (`watch.settle_secs`, 10 s: unga filer
+  skjuts upp och behåller sin utdata), högst ett väntande pass, daglig full avstämning med
+  SHA-256 (`watch.full_reconcile_at`, 03:00 lokal tid enligt POSIX-`TZ`, eller
+  `full_reconcile_interval_secs`), spärr mot massborttagning (`max_delete_ratio` 0,2,
+  `max_delete_floor` 10, tomt `SRC`), statusfil `/state/watch-status.json`, en körlogg
+  per dygn och SIGTERM med kontrollpunkt. Nytt avsnitt `[watch]` i `config.toml`.
+- `docmirror healthcheck --watch`: kod 1 om statusfilen saknas eller är inaktuell.
+- Compose: `docmirror-watch`, `docmirror-watch-cpu`, `docmirror-watch-cpu-vlm`,
+  `docmirror-watch-mock` (`restart: unless-stopped`), samt `docmirror-watch-live` och
+  `itest-watch` (levande test i profilen `mock`). README: drift med `watch`; nattlig timer
+  (systemd, Schemaläggaren) stöds inte längre (beslut 0118).
+- `scripts/release-check.sh --watch` (steg j): levande test med inotify och med polling,
+  och slutkod 0 efter SIGTERM.
+- **WP10 (#11):** Granite Docling V2 och Unlimited-SVG på CPU, i egna avbilder
+  `granite-cpu` och `svg-cpu` (python-slim, låsta CPU-hjul, användare 65532,
+  skrivskyddade, pytest i byggsteget `test`). Nya profiler: `cpu-vlm`, `cpu-svg`,
+  `cpu-vlm-vllm` (Granite i `vllm/vllm-openai-cpu`) och `remote` (fjärrmotorer över
+  nätverket `remote`). `mem_limit` per modelltjänst.
+- Fjärrmotorer: `vlm.api_key`/`svg.api_key` ur `DOCMIRROR_VLM_API_KEY`/`DOCMIRROR_SVG_API_KEY`
+  (Bearer, loggas aldrig), `--vlm-url`, `--svg-url`, `--svg-timeout-secs`. https med
+  Mozillas rötter inbyggda (`webpki-roots`), `SSL_CERT_FILE` och `http.extra_ca_file`.
+- `scripts/release-check.sh --cpu-models`: profilen `cpu-vlm` med riktig Granite 500M på
+  CPU (frågor, VLM-väg med `page=1`/`page=2`, invarianter). Steg b validerar alla tio
+  profiler och två kombinationer.
+- Rapporten `reports/eval-2026-12-11-cpu-vlm.md`.
+
+### Rättat
+
+- En flersidig PDF på VLM-vägen fick bara en sidmarkör, eftersom docling-rs VLM-väg ger tom
+  proveniens. Nu konverteras den sida för sida (`pages=N-N`) och varje sida får
+  `page=N`. Misslyckas en sida blir dokumentet `partial`. `mock-openai` svarar med
+  `<location>`-markörer.
+
 ### Kända begränsningar
 
 - Ingen körning på NVIDIA-GPU ännu: `granite-vlm` (vLLM v0.35.0) och `svg-worker`
@@ -125,6 +125,8 @@ Kända begränsningar).
   Fristående bilder går därför alltid native med Tesseract `swe`.
 - `py`-backenden är testad mot mock, inte mot en körande `docling-serve`.
 - Klassificeringens tröskelvärden är kalibrerade på syntetiska bilder.
+- vLLM:s sömnläge (`MODEL_GATE=vllm-sleep`, WP11.2) är bara verifierat mot mockar;
+  `gpu_live_sleep` är öppet. Standard är `MODEL_GATE=none`.
 
 [Ej släppt]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Mikael-Gustavsson/convert-on-save/releases/tag/v0.1.0
