@@ -1,267 +1,267 @@
-# Arkitektur
+# Architecture
 
-Översikt över docmirrors delsystem med en bild per delsystem. Bilderna visar komponenter,
-hur de samverkar, vilka gränssnitt som exponeras och vilka modeller och externa
-komponenter som används. Detaljer och beslut står i [AGENTS.md](../AGENTS.md) (med länkar vidare), [beslut/](beslut/README.md),
-[specifikation.md](../specifikation.md) och de verifierade fakta i
-[steg0-docling-rs.md](steg0-docling-rs.md) och [steg0-modeller.md](steg0-modeller.md).
+Overview of docmirror's subsystems with one diagram per subsystem. The diagrams show components,
+how they interact, which interfaces are exposed and which models and external
+components are used. Details and decisions are in [AGENTS.md](../AGENTS.md) (with further links), [beslut/](beslut/README.md),
+[specifikation.md](../specifikation.md) and the verified facts in
+[steg0-docling-rs.md](steg0-docling-rs.md) and [steg0-modeller.md](steg0-modeller.md).
 
-Bilderna är handskrivna SVG-filer i [diagrams/](diagrams/). Färgerna betyder samma sak i
-alla bilder: blått är egen kod eller egen avbild, grönt är tredjepartsavbilder som används
-som de är, gult är volymer och data, lila streckat är värden och externa gränssnitt, och
-en röd GPU-etikett betyder att tjänsten kräver NVIDIA-GPU.
+The diagrams are hand-written SVG files in [diagrams/](diagrams/). The colours mean the same in
+all diagrams: blue is our own code or our own image, green is third-party images used
+as is, yellow is volumes and data, dashed purple is hosts and external interfaces, and
+a red GPU label means the service requires an NVIDIA GPU.
 
-- [Systemöversikt](#systemöversikt)
+- [System overview](#system-overview)
 - [docmirror](#docmirror)
 - [docling](#docling)
 - [granite-vlm](#granite-vlm)
 - [svg-worker](#svg-worker)
-- [Modellerna på CPU och fjärrmotorer](#modellerna-på-cpu-och-fjärrmotorer)
-- [Utdatakontraktet](#utdatakontraktet)
-- [Bygge, test och release](#bygge-test-och-release)
-- [Compose-profiler](#compose-profiler)
+- [The models on CPU and remote engines](#the-models-on-cpu-and-remote-engines)
+- [The output contract](#the-output-contract)
+- [Build, test and release](#build-test-and-release)
+- [Compose profiles](#compose-profiles)
 
-## Systemöversikt
+## System overview
 
-![Systemöversikt: containrar, nätverk, volymer och externa gränssnitt](diagrams/oversikt.svg)
+![System overview: containers, networks, volumes and external interfaces](diagrams/oversikt.svg)
 
-All körning sker i containrar via [`compose.yaml`](../compose.yaml). `docmirror` är den
-enda egna komponenten i körflödet; den pratar bara HTTP och all ML ligger i egna containrar.
+Everything runs in containers via [`compose.yaml`](../compose.yaml). `docmirror` is the
+only component of our own in the run flow; it speaks only HTTP and all ML lives in separate containers.
 
-| Komponent | Roll | Avbild |
+| Component | Role | Image |
 |---|---|---|
-| `docmirror` | Orkestrerar: crawl, routing, HTTP-anrop, bildflöde, skrivning, index, journal | Egen, `FROM scratch` |
-| `docling` | Dokumentkonvertering, OCR, bildklassificering, VLM-vägen | `docling-rs-serve:2.100.1` |
-| `granite-vlm` | Granite Docling V2 för skannade sidor | `vllm/vllm-openai:v0.35.0` |
-| `svg-worker` | Unlimited-SVG, ritar om diagram som SVG | Egen, på `vllm/vllm-openai:v0.33.0` |
-| `fetch-models` | Engångsjobb som laddar ner vikterna | `vllm/vllm-openai:v0.35.0` |
+| `docmirror` | Orchestrates: crawl, routing, HTTP calls, image flow, writing, index, journal | Own, `FROM scratch` |
+| `docling` | Document conversion, OCR, image classification, the VLM path | `docling-rs-serve:2.100.1` |
+| `granite-vlm` | Granite Docling V2 for scanned pages | `vllm/vllm-openai:v0.35.0` |
+| `svg-worker` | Unlimited-SVG, redraws diagrams as SVG | Own, on `vllm/vllm-openai:v0.33.0` |
+| `fetch-models` | One-off job that downloads the weights | `vllm/vllm-openai:v0.35.0` |
 
-**Externa gränssnitt:** källträdet monteras skrivskyddat på `/src`, målträdet på `/dst`,
-journal och loggar i volymen `state` (`/state`), konfigurationen på `/config/config.toml`
-(`:ro`). Ingen tjänst publicerar portar på värden; allt går över det interna nätverket
-`backend`. Bara `fetch-models` når internet (nätverket `egress`), och bara för att hämta
-låsta modellrevisioner från Hugging Face till volymen `models`. Konsumenten är en LLM eller
-en människa som söker i `DST` med `rg`, `grep`, `find` och `cat`.
+**External interfaces:** the source tree is mounted read-only at `/src`, the destination tree at `/dst`,
+journal and logs in the volume `state` (`/state`), the configuration at `/config/config.toml`
+(`:ro`). No service publishes ports on the host; everything goes over the internal network
+`backend`. Only `fetch-models` reaches the internet (the network `egress`), and only to fetch
+pinned model revisions from Hugging Face into the volume `models`. The consumer is an LLM or
+a human searching `DST` with `rg`, `grep`, `find` and `cat`.
 
-**Placering av modelltjänsterna.** `docling` och `docmirror` ser `granite-vlm` och
-`svg-worker` bara som OpenAI-kompatibla endpoints (`DOCLING_RS_VLM_ENDPOINT`, `vlm.url`,
-`svg.url`). Därför kan de köras lokalt på GPU (profilen `gpu`), lokalt på CPU, på en
-fjärrvärd eller ersättas av mockar (profilen `mock`). `compose.yaml` definierar i dag bara
-GPU-varianten och mockarna; en fjärrvärd kräver dessutom att nätverket släpper fram
-trafiken, eftersom `backend` är internt.
+**Placement of the model services.** `docling` and `docmirror` see `granite-vlm` and
+`svg-worker` only as OpenAI-compatible endpoints (`DOCLING_RS_VLM_ENDPOINT`, `vlm.url`,
+`svg.url`). They can therefore run locally on GPU (the profile `gpu`), locally on CPU, on a
+remote host, or be replaced by mocks (the profile `mock`). `compose.yaml` currently defines only
+the GPU variant and the mocks; a remote host additionally requires the network to let the
+traffic through, since `backend` is internal.
 
-Mer: [drift/profiler.md](drift/profiler.md),
+More: [drift/profiler.md](drift/profiler.md),
 [specifikation.md, Arkitektur](../specifikation.md#arkitektur).
 
 ## docmirror
 
-![docmirror: moduler och dataflöde](diagrams/docmirror.svg)
+![docmirror: modules and data flow](diagrams/docmirror.svg)
 
-En statiskt länkad Rust-binär (`x86_64-unknown-linux-musl`) i en tom avbild
-(`FROM scratch`, cirka 16 MB, `USER 65532:65532`, `read_only`). All logik ligger i
-biblioteket `crates/docmirror`; `main.rs` är ett tunt skal.
+A statically linked Rust binary (`x86_64-unknown-linux-musl`) in an empty image
+(`FROM scratch`, about 16 MB, `USER 65532:65532`, `read_only`). All logic lives in
+the library `crates/docmirror`; `main.rs` is a thin shell.
 
-**Flödet** (`pipeline::convert`): indexet och journalen öppnas och stäms av mot `DST`,
-`crawler` listar källfilerna, varje fil bedöms som oförändrad (storlek, mtime, SHA-256)
-eller ska konverteras, `router` väljer `native`, `vlm` eller `unsupported`,
-`converters` anropar Docling och ger mellanmodellen `ConvertedDocument`, `images`
-hanterar bilderna, `writer` skriver `.md` atomiskt och `index` journalför posterna och
-skriver `_index.jsonl` vid kontrollpunkter. `text` normaliserar texten.
+**The flow** (`pipeline::convert`): the index and the journal are opened and reconciled against `DST`,
+`crawler` lists the source files, each file is judged unchanged (size, mtime, SHA-256)
+or to be converted, `router` picks `native`, `vlm` or `unsupported`,
+`converters` calls Docling and yields the intermediate model `ConvertedDocument`, `images`
+handles the images, `writer` writes `.md` atomically and `index` journals the entries and
+writes `_index.jsonl` at checkpoints. `text` normalizes the text.
 
-**Gränssnitt:**
+**Interfaces:**
 
-- CLI: `convert`, `evaluate`, `check`, `watch`, `healthcheck [--watch]` (slutkod 0, 1, 2
-  eller 130).
-- Filer: `/src` läses, `/dst` och `/state` skrivs, `/config/config.toml` läses.
-- HTTP-klienter (`clients::http`: reqwest med rustls, tidsgräns, backoff, semafor per
-  tjänst): `clients::docling` mot `docling:5001`, `clients::openai` mot
-  `granite-vlm:8000/v1/models` (modellkontroll), `clients::svg` mot
+- CLI: `convert`, `evaluate`, `check`, `watch`, `healthcheck [--watch]` (exit code 0, 1, 2
+  or 130).
+- Files: `/src` is read, `/dst` and `/state` are written, `/config/config.toml` is read.
+- HTTP clients (`clients::http`: reqwest with rustls, timeout, backoff, semaphore per
+  service): `clients::docling` against `docling:5001`, `clients::openai` against
+  `granite-vlm:8000/v1/models` (model check), `clients::svg` against
   `svg-worker:8000/v1/chat/completions`.
-- Loggar: JSON på stdout och `<state>/logs/run-<tid>.jsonl` (`watch`: en fil per dygn,
+- Logs: JSON on stdout and `<state>/logs/run-<tid>.jsonl` (`watch`: one file per day,
   `watch-<datum>.jsonl`).
 
-**Bevakning** (`watch`, WP11): en långlivad loop runt samma pass
-(`pipeline::run_until`). Modulen `watch` har en ren schemaläggare (`watch::scheduler`:
-polltidur från förra passets slut, debounce för händelser, högst ett väntande pass,
-uppskjutna filer, nattlig full avstämning), en inotify-källa i en egen tråd
-(`watch::events`, bara signal, aldrig sanning), filsystemstypen ur
-`/proc/self/mountinfo` (`watch::mountinfo`: inotify bara på lokala Linux-filsystem),
-POSIX-tidszoner utan tidszonsdatabas (`watch::tz`) och statusfilen
-`/state/watch-status.json` (`watch::status`, läses av `healthcheck --watch`). Pipelinen
-fick tre valfria lägen för detta: `min_age` (settle: unga filer skjuts upp och behåller
-sin utdata), `verify_hashes` (full avstämning) och `delete_guard` (spärr mot
-massborttagning). Underlag och mätningar: [utredning-bevakning.md](utredning-bevakning.md).
+**Watching** (`watch`, WP11): a long-lived loop around the same pass
+(`pipeline::run_until`). The module `watch` has a pure scheduler (`watch::scheduler`:
+poll timer from the end of the previous pass, debounce for events, at most one pending pass,
+deferred files, nightly full reconciliation), an inotify source in its own thread
+(`watch::events`, signal only, never truth), the file system type from
+`/proc/self/mountinfo` (`watch::mountinfo`: inotify only on local Linux file systems),
+POSIX time zones without a time zone database (`watch::tz`) and the status file
+`/state/watch-status.json` (`watch::status`, read by `healthcheck --watch`). The pipeline
+got three optional modes for this: `min_age` (settle: young files are deferred and keep
+their output), `verify_hashes` (full reconciliation) and `delete_guard` (guard against
+mass deletion). Background and measurements: [utredning-bevakning.md](utredning-bevakning.md).
 
-Mer: [crates/docmirror/docs/moduler.md](../crates/docmirror/docs/moduler.md),
+More: [crates/docmirror/docs/moduler.md](../crates/docmirror/docs/moduler.md),
 [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md).
 
 ## docling
 
-![docling: endpoints, pipelines och modeller](diagrams/docling.svg)
+![docling: endpoints, pipelines and models](diagrams/docling.svg)
 
-`docling` är tredjepartsavbilden `ghcr.io/docling-project/docling-rs-serve:2.100.1`
-(låst digest), Rust-porten av Docling. Den körs på CPU som användare 10001 med
-skrivskyddat rotfilsystem och svarar på port 5001 på nätverket `backend`.
+`docling` is the third-party image `ghcr.io/docling-project/docling-rs-serve:2.100.1`
+(pinned digest), the Rust port of Docling. It runs on CPU as user 10001 with a
+read-only root file system and answers on port 5001 on the network `backend`.
 
-**Endpoints:** `POST /v1/convert` (egen route, rå DoclingDocument-JSON, används av
-docmirror), `POST /v1/convert/file` (kompatibel med Python-`docling-serve`),
-`GET /ready` (503 tills uppvärmningen är klar; compose-hälsokontrollen) och `GET /health`.
+**Endpoints:** `POST /v1/convert` (own route, raw DoclingDocument JSON, used by
+docmirror), `POST /v1/convert/file` (compatible with Python `docling-serve`),
+`GET /ready` (503 until warm-up is done; the compose healthcheck) and `GET /health`.
 
-**Anropet från docmirror** är multipart med `file`, `to=json`, `images=embedded`,
+**The call from docmirror** is multipart with `file`, `to=json`, `images=embedded`,
 `do_picture_classification`, `do_picture_ocr`, `ocr_engine=tesseract`, `ocr_lang=swe`
-och `document_timeout`; på VLM-vägen dessutom `pipeline=vlm` och `vlm_model`.
+and `document_timeout`; on the VLM path additionally `pipeline=vlm` and `vlm_model`.
 
-**Modeller i avbilden:** layoutmodell (RT-DETR, ONNX), TableFormer för tabeller,
-Tesseract 5.5.3 med `swe` (den inbyggda PP-OCR klarar bara `en` och `ch`) och
-DocumentFigureClassifier v2.5 (26 klasser) för bildklassificering. På VLM-vägen renderas
-varje sida som PNG och skickas till `granite-vlm`; svaret (DocLang) blir DoclingDocument.
+**Models in the image:** layout model (RT-DETR, ONNX), TableFormer for tables,
+Tesseract 5.5.3 with `swe` (the built-in PP-OCR only handles `en` and `ch`) and
+DocumentFigureClassifier v2.5 (26 classes) for image classification. On the VLM path each
+page is rendered as PNG and sent to `granite-vlm`; the response (DocLang) becomes a DoclingDocument.
 
-**Alternativ:** profilen `docling-py` kör Python-`docling-serve`
-(`quay.io/docling-project/docling-serve-cpu:v1.41.0`) under samma nätverksnamn; docmirror
-anropar då `POST /v1/convert/file` och kontrollerar `GET /health`.
+**Alternative:** the profile `docling-py` runs Python `docling-serve`
+(`quay.io/docling-project/docling-serve-cpu:v1.41.0`) under the same network name; docmirror
+then calls `POST /v1/convert/file` and checks `GET /health`.
 
-Mer: [steg0-docling-rs.md](steg0-docling-rs.md),
-[steg0-modeller.md avsnitt 3 och 4](steg0-modeller.md).
+More: [steg0-docling-rs.md](steg0-docling-rs.md),
+[steg0-modeller.md sections 3 and 4](steg0-modeller.md).
 
 ## granite-vlm
 
-![granite-vlm: Granite Docling V2 i vLLM](diagrams/granite-vlm.svg)
+![granite-vlm: Granite Docling V2 in vLLM](diagrams/granite-vlm.svg)
 
-`granite-vlm` kör Granite Docling V2 i `vllm/vllm-openai:v0.35.0` (första versionen med
-stödet) bakom ett OpenAI-kompatibelt API på port 8000. `GRANITE_MODEL` väljer modell och
-låst revision och ska vara samma för `granite-vlm`, `docling` och `docmirror`:
+`granite-vlm` runs Granite Docling V2 in `vllm/vllm-openai:v0.35.0` (the first version with
+support) behind an OpenAI-compatible API on port 8000. `GRANITE_MODEL` selects model and
+pinned revision and must be the same for `granite-vlm`, `docling` and `docmirror`:
 
-| `GRANITE_MODEL` | Modell och revision | Särskilt |
+| `GRANITE_MODEL` | Model and revision | Notes |
 |---|---|---|
-| `500m` (standard) | `ibm-granite/granite-docling-v2-500m@5c755096c2bda47ca448794fb842f758dd959a58` | `--gpu-memory-utilization 0.30`, `--trust-request-mm-kwargs`, fin väg (`fine_route`) för alla sidor |
-| `2b` | `ibm-granite/granite-docling-v2-2b@1188de9c73d1944d15bbd03ea8691fffe9d1ac09` | ingen fin väg; vLLM:s standard för GPU-minne om inte `GRANITE_GPU_MEMORY_UTILIZATION` är satt |
+| `500m` (default) | `ibm-granite/granite-docling-v2-500m@5c755096c2bda47ca448794fb842f758dd959a58` | `--gpu-memory-utilization 0.30`, `--trust-request-mm-kwargs`, fine route (`fine_route`) for all pages |
+| `2b` | `ibm-granite/granite-docling-v2-2b@1188de9c73d1944d15bbd03ea8691fffe9d1ac09` | no fine route; vLLM's default for GPU memory unless `GRANITE_GPU_MEMORY_UTILIZATION` is set |
 
-**Endpoints:** `GET /v1/models` (docmirrors modellkontroll), `POST /v1/chat/completions`
-(anropen från docling) och `GET /health` (hälsokontroll).
+**Endpoints:** `GET /v1/models` (docmirror's model check), `POST /v1/chat/completions`
+(the calls from docling) and `GET /health` (healthcheck).
 
-**Anropet:** docling skickar en sida i taget med prompten `<doclang>` (text först, sedan
-sidbilden), `temperature: 0`, `skip_special_tokens: false` och stopp vid `</doclang>`.
-`--served-model-name` är repo-id:t; namnet `granite-docling-v2` är det som får docling att
-välja den prompten. Svaret är DocLang (XML med `<loc_N>`-koordinater och OTSL-tabeller),
-som docling gör om till DoclingDocument och docmirror till Markdown med `page=`-markörer.
+**The call:** docling sends one page at a time with the prompt `<doclang>` (text first, then
+the page image), `temperature: 0`, `skip_special_tokens: false` and stop at `</doclang>`.
+`--served-model-name` is the repo id; the name `granite-docling-v2` is what makes docling
+pick that prompt. The response is DocLang (XML with `<loc_N>` coordinates and OTSL tables),
+which docling turns into a DoclingDocument and docmirror into Markdown with `page=` markers.
 
-Vikterna läses ur volymen `models` med `HF_HUB_OFFLINE=1`. Svenska finns inte i
-modellkortet, så fristående bilder går alltid native med Tesseract.
+The weights are read from the volume `models` with `HF_HUB_OFFLINE=1`. Swedish is not in
+the model card, so standalone images always go native with Tesseract.
 
-Mer: [steg0-modeller.md avsnitt 2](steg0-modeller.md),
+More: [steg0-modeller.md section 2](steg0-modeller.md),
 [oppna-fragor.md](oppna-fragor.md).
 
 ## svg-worker
 
-![svg-worker: bygge, tjänst och bildflödet i docmirror](diagrams/svg-worker.svg)
+![svg-worker: build, service and the image flow in docmirror](diagrams/svg-worker.svg)
 
-`svg-worker` är en egen, tunn avbild
-([`docker/svg-worker.Dockerfile`](../docker/svg-worker.Dockerfile)) på
-`vllm/vllm-openai:v0.33.0`, den version Unlimited-SVG låser. Vid build ändrar
-[`patch_deepseek_ocr.py`](../docker/svg-worker/patch_deepseek_ocr.py) tre konstanter i
-vLLM:s `deepseek_ocr.py` (`BASE_SIZE = 2048`, `IMAGE_SIZE = 2048`, `CROP_MODE = False`)
-och [`verify_patch.py`](../docker/svg-worker/verify_patch.py) kontrollerar resultatet.
-Patchen görs bara här, aldrig vid körning.
+`svg-worker` is our own thin image
+([`docker/svg-worker.Dockerfile`](../docker/svg-worker.Dockerfile)) on
+`vllm/vllm-openai:v0.33.0`, the version Unlimited-SVG pins. At build time
+[`patch_deepseek_ocr.py`](../docker/svg-worker/patch_deepseek_ocr.py) changes three constants in
+vLLM's `deepseek_ocr.py` (`BASE_SIZE = 2048`, `IMAGE_SIZE = 2048`, `CROP_MODE = False`)
+and [`verify_patch.py`](../docker/svg-worker/verify_patch.py) checks the result.
+The patch is applied only here, never at runtime.
 
-Tjänsten kör `vllm serve baidu/Unlimited-SVG` på låst revision
-`b639846504cd82058351bd2db65da17c4a848b6c` som `Unlimited-SVG`, med `--max-num-seqs 1`
-och flaggorna ur modellens README ([`serve.sh`](../docker/svg-worker/serve.sh)).
-Endpoints: `GET /v1/models`, `POST /v1/chat/completions`, `GET /health` på port 8000.
+The service runs `vllm serve baidu/Unlimited-SVG` at pinned revision
+`b639846504cd82058351bd2db65da17c4a848b6c` as `Unlimited-SVG`, with `--max-num-seqs 1`
+and the flags from the model's README ([`serve.sh`](../docker/svg-worker/serve.sh)).
+Endpoints: `GET /v1/models`, `POST /v1/chat/completions`, `GET /health` on port 8000.
 
-**I docmirror** (`images::vector::SvgProcessor`): bilder under `min_side_px` hoppas över,
-foton sparas som originalraster, och diagram dedupliceras på bildens SHA-256 och
-`svg_params`. Bilden förbehandlas som i Unlimited-SVG:s klient (EXIF, alfa mot vitt,
-utfylld till 2048 × 2048 med grått 127) och skickas med texten `<image> SVG:`,
-`temperature: 0.0` och `max_tokens: 30000`. Svaret valideras (extraktion av `<svg>`,
-XML, rotelement, storlek). Underkänns det görs ett omförsök med temperatur 0,3; underkänns
-det igen sparas originalrastret med status `vector_failed` och dokumentet blir `partial`.
+**In docmirror** (`images::vector::SvgProcessor`): images below `min_side_px` are skipped,
+photos are saved as the original raster, and diagrams are deduplicated on the image's SHA-256 and
+`svg_params`. The image is preprocessed as in Unlimited-SVG's client (EXIF, alpha onto white,
+padded to 2048 × 2048 with grey 127) and sent with the text `<image> SVG:`,
+`temperature: 0.0` and `max_tokens: 30000`. The response is validated (extraction of `<svg>`,
+XML, root element, size). If it is rejected, a retry is made with temperature 0.3; if it is rejected
+again, the original raster is saved with status `vector_failed` and the document becomes `partial`.
 
-Mer: [steg0-modeller.md avsnitt 1](steg0-modeller.md),
+More: [steg0-modeller.md section 1](steg0-modeller.md),
 [specifikation.md, Bilder](../specifikation.md#bilder-svg-eller-originalraster).
 
 
-## Modellerna på CPU och fjärrmotorer
+## The models on CPU and remote engines
 
-Utan GPU ersätts `granite-vlm` och `svg-worker` av egna CPU-tjänster med samma
-nätverksnamn, så att `docling` och `docmirror` inte märker skillnad:
+Without a GPU, `granite-vlm` and `svg-worker` are replaced by our own CPU services with the same
+network names, so that `docling` and `docmirror` do not notice a difference:
 
-| Tjänst (profil) | Nås som | Avbild | Modell | Uppmätt (8 vCPU) |
+| Service (profile) | Reached as | Image | Model | Measured (8 vCPU) |
 |---|---|---|---|---|
-| `granite-cpu` (`cpu-vlm`) | `granite-vlm` | Egen, [`docker/granite-cpu.Dockerfile`](../docker/granite-cpu.Dockerfile): `python:3.12-slim`, torch 2.14.0+cpu, transformers 5.23.0 | Granite Docling V2 500M/2B, bf16 | 13–17 s per lätt sida, 0,75 GiB |
-| `granite-cpu-vllm` (`cpu-vlm-vllm`) | `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64` (`--model-impl transformers --enforce-eager`) | samma | 7–8 GiB RAM |
-| `svg-cpu` (`cpu-svg`) | `svg-worker` | Egen, [`docker/svg-cpu.Dockerfile`](../docker/svg-cpu.Dockerfile): torch 2.6.0+cpu, transformers 4.46.3 | Unlimited-SVG, bf16, 2048 × 2048 utan beskärning | 6–7 token/s, cirka 100 s för ett enkelt diagram; topp 13 GiB vid laddning |
+| `granite-cpu` (`cpu-vlm`) | `granite-vlm` | Own, [`docker/granite-cpu.Dockerfile`](../docker/granite-cpu.Dockerfile): `python:3.12-slim`, torch 2.14.0+cpu, transformers 5.23.0 | Granite Docling V2 500M/2B, bf16 | 13–17 s per light page, 0.75 GiB |
+| `granite-cpu-vllm` (`cpu-vlm-vllm`) | `granite-vlm` | `vllm/vllm-openai-cpu:v0.35.0-x86_64` (`--model-impl transformers --enforce-eager`) | same | 7–8 GiB RAM |
+| `svg-cpu` (`cpu-svg`) | `svg-worker` | Own, [`docker/svg-cpu.Dockerfile`](../docker/svg-cpu.Dockerfile): torch 2.6.0+cpu, transformers 4.46.3 | Unlimited-SVG, bf16, 2048 × 2048 without cropping | 6–7 tokens/s, about 100 s for a simple diagram; peak 13 GiB at load |
 
-De egna avbilderna delar en liten HTTP-server i standardbiblioteket
+Our own images share a small HTTP server in the standard library
 ([`docker/cpu-server/openai_compat.py`](../docker/cpu-server/openai_compat.py)):
-`GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, ett anrop i taget, valfri
-`API_KEY` (Bearer) och `MODEL_IDLE_UNLOAD_SECS` som släpper modellen efter tomgång. De kör
-som 65532 med skrivskyddat rotfilsystem och läser vikterna skrivskyddat ur volymen `models`
-(offline). pytest körs i byggsteget `test`. Unlimited-SVG:s modellkod anropar `.cuda()`;
-servern gör anropet till identitet i processen, utan att ändra några paket.
+`GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, one call at a time, optional
+`API_KEY` (Bearer) and `MODEL_IDLE_UNLOAD_SECS`, which releases the model after idling. They run
+as 65532 with a read-only root file system and read the weights read-only from the volume `models`
+(offline). pytest runs in the build stage `test`. Unlimited-SVG's model code calls `.cuda()`;
+the server turns the call into identity in-process, without changing any packages.
 
-**Sidmarkörer på VLM-vägen:** docling-rs VLM-väg ger ingen proveniens. docmirror skickar
-därför en flersidig PDF en sida i taget (`pages=N-N`) och sätter `page=N` själv, oavsett
-om modellen körs på GPU, CPU eller en fjärrmaskin.
+**Page markers on the VLM path:** the docling-rs VLM path gives no provenance. docmirror
+therefore sends a multi-page PDF one page at a time (`pages=N-N`) and sets `page=N` itself, regardless
+of whether the model runs on GPU, CPU or a remote machine.
 
-**Fjärrmotorer (profilen `remote`):** `docmirror-remote` och `docling-remote` når en
-annan maskin över nätverket `remote` (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`). API-nycklarna
-kommer bara ur miljön och skickas som Bearer. TLS använder rustls med Mozillas inbyggda
-rötter, plus `SSL_CERT_FILE` eller `http.extra_ca_file` för en egen CA. `backend` förblir
-internt.
+**Remote engines (the profile `remote`):** `docmirror-remote` and `docling-remote` reach another
+machine over the network `remote` (`REMOTE_VLM_URL`, `REMOTE_SVG_URL`). The API keys
+come only from the environment and are sent as Bearer. TLS uses rustls with Mozilla's built-in
+roots, plus `SSL_CERT_FILE` or `http.extra_ca_file` for a custom CA. `backend` stays
+internal.
 
-Mer: [steg0-cpu-runners.md](steg0-cpu-runners.md),
+More: [steg0-cpu-runners.md](steg0-cpu-runners.md),
 [beslut/ (WP10)](beslut/README.md),
-[profiler.md, Modellerna på CPU](drift/profiler.md#modellerna-på-cpu-uppmätta-tider).
+[profiler.md, The models on CPU](drift/profiler.md#the-models-on-cpu-measured-times).
 
-## Utdatakontraktet
+## The output contract
 
-![Utdatakontraktet: DST-trädet, en .md, _index.jsonl och spårbarheten](diagrams/utdata.svg)
+![The output contract: the DST tree, one .md, _index.jsonl and traceability](diagrams/utdata.svg)
 
-`DST` innehåller bara `.md`-filer i speglad struktur, bildfiler under
-`_assets/<två första tecknen i id>/<id>.<ext>` och `_index.jsonl`. Varje `.md` har
-frontmatter, en källrad, lägesmarkörer (`page=`, `slide=`, `sheet=`) och bildlänkar
-följda av ett bildtextblock. `_index.jsonl` har en post per rad av typerna `meta`, `doc`
-och `asset`; `doc.assets` pekar på `asset`-posternas nycklar och `asset.path` på filen.
+`DST` contains only `.md` files in a mirrored structure, image files under
+`_assets/<first two characters of id>/<id>.<ext>` and `_index.jsonl`. Each `.md` has
+front matter, a source line, location markers (`page=`, `slide=`, `sheet=`) and image links
+followed by an image-text block. `_index.jsonl` has one entry per line of the types `meta`, `doc`
+and `asset`; `doc.assets` points to the `asset` entries' keys and `asset.path` to the file.
 
-En träff spåras så här: sök med `rg`, ta närmaste `docmirror:loc`-markör ovanför
-träffraden som läge och `source_url` ur frontmatter som källa. Formatet är ett publikt
-gränssnitt och ändras bara med höjt `schema`.
+A hit is traced like this: search with `rg`, take the nearest `docmirror:loc` marker above
+the hit line as location and `source_url` from the front matter as source. The format is a public
+interface and changes only with a raised `schema`.
 
-Mer: [kontrakt/utdata.md](kontrakt/utdata.md),
+More: [kontrakt/utdata.md](kontrakt/utdata.md),
 [specifikation.md, Spårbarhet](../specifikation.md#spårbarhet-till-originalet).
 
-## Bygge, test och release
+## Build, test and release
 
-![Bygge, test och release](diagrams/bygg-och-test.svg)
+![Build, test and release](diagrams/bygg-och-test.svg)
 
-[`docker/docmirror.Dockerfile`](../docker/docmirror.Dockerfile) är ett flerstegsbygge:
-`toolchain` (Rust, rustfmt, clippy, cargo-chef), `planner` och `deps` (beroenden cachas
-separat), `builder` (statisk binär), `lint`, `test`, `about-tool` och `licenses`
-(licenstexter med cargo-about), `mock-openai` och standardsteget `runtime`. Profilen
-`dev` kör verktygskedjan i `toolchain`-avbilden med källkoden bind-monterad.
+[`docker/docmirror.Dockerfile`](../docker/docmirror.Dockerfile) is a multi-stage build:
+`toolchain` (Rust, rustfmt, clippy, cargo-chef), `planner` and `deps` (dependencies cached
+separately), `builder` (static binary), `lint`, `test`, `about-tool` and `licenses`
+(licence texts with cargo-about), `mock-openai` and the default stage `runtime`. The profile
+`dev` runs the toolchain in the `toolchain` image with the source code bind-mounted.
 
-Kontrollerna körs i tre lager: pre-commit-hooken bygger `lint` och `test`, CI bygger
-`lint`, `test` och `runtime` med röktest, och
-[`scripts/release-check.sh`](../scripts/release-check.sh) kör stegen a–k (git, compose,
-bygge, integrationstester, end-to-end i `cpu` och `mock`, valfritt svg-worker, GPU, CPU-modeller och bevakning, och den fristående användarstacken).
-Release-agenten ([`.claude/agents/release.md`](../.claude/agents/release.md)) kör
-skriptet och skapar tagg och GitHub-release bara om allt är grönt. När releasen publiceras
-bygger [`release.yml`](../.github/workflows/release.yml) avbilderna, publicerar dem på ghcr.io,
-röktestar [`deploy/compose.yaml`](../deploy/compose.yaml) med dem och laddar upp användarfilerna
+The checks run in three layers: the pre-commit hook builds `lint` and `test`, CI builds
+`lint`, `test` and `runtime` with a smoke test, and
+[`scripts/release-check.sh`](../scripts/release-check.sh) runs steps a–k (git, compose,
+build, integration tests, end-to-end in `cpu` and `mock`, optionally svg-worker, GPU, CPU models and watching, and the standalone user stack).
+The release agent ([`.claude/agents/release.md`](../.claude/agents/release.md)) runs
+the script and creates the tag and GitHub release only if everything is green. When the release is published,
+[`release.yml`](../.github/workflows/release.yml) builds the images, publishes them on ghcr.io,
+smoke-tests [`deploy/compose.yaml`](../deploy/compose.yaml) with them and uploads the user files
 ([0121](beslut/0121-leverans-ghcr-och-fristaende-compose.md)).
 
-Mer: [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md),
+More: [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md),
 [specifikation.md, Bygge](../specifikation.md#bygge-och-utvecklingsmiljö).
 
-## Compose-profiler
+## Compose profiles
 
-![Compose-profiler och vilka tjänster de startar](diagrams/profiler.svg)
+![Compose profiles and which services they start](diagrams/profiler.svg)
 
-Kommandona per profil står i [drift/kommandon.md](drift/kommandon.md); användarens fristående stack i [deploy/compose.yaml](../deploy/compose.yaml).
+The commands per profile are in [drift/kommandon.md](drift/kommandon.md); the user's standalone stack in [deploy/compose.yaml](../deploy/compose.yaml).
 
-Bevakningstjänsterna (WP11) finns i profilerna `gpu` (`docmirror-watch`), `cpu`
-(`docmirror-watch-cpu`), `cpu-vlm`/`cpu-vlm-vllm` (`docmirror-watch-cpu-vlm`) och `mock`
-(`docmirror-watch-mock`), med `restart: unless-stopped` och hälsokontrollen
-`healthcheck --watch`. Profilen `mock` har dessutom `docmirror-watch-live` och
-`itest-watch` för det levande testet (namngiven volym som `SRC`, tmpfs-volym som `DST`).
-Diagrammet ovan visar inte dem.
+The watch services (WP11) are in the profiles `gpu` (`docmirror-watch`), `cpu`
+(`docmirror-watch-cpu`), `cpu-vlm`/`cpu-vlm-vllm` (`docmirror-watch-cpu-vlm`) and `mock`
+(`docmirror-watch-mock`), with `restart: unless-stopped` and the healthcheck
+`healthcheck --watch`. The profile `mock` also has `docmirror-watch-live` and
+`itest-watch` for the live test (named volume as `SRC`, tmpfs volume as `DST`).
+The diagram above does not show them.
