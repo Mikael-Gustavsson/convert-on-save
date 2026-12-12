@@ -1,41 +1,41 @@
-# docmirror: fristående compose-fil för användare (ingen klon av repot behövs).
+# docmirror: standalone compose file for users (no clone of the repository needed).
 #
-# Hämtas från releasen tillsammans med env.example och demokorpusen, se
-# deploy/README.md (QUICKSTART.md i releasen). Den här filen bygger ingenting: alla
-# avbilder hämtas från ghcr.io (egna) eller sina egna register (docling-rs-serve).
-# Releasens kopia har dessutom digest på de egna avbilderna.
+# Downloaded from the release together with env.example and the demo corpus, see
+# deploy/README.md (QUICKSTART.md in the release). This file builds nothing: all
+# images are pulled from ghcr.io (our own) or their own registries (docling-rs-serve).
+# The release's copy also pins our own images by digest.
 #
-#   docker compose up -d                          # bevakning: speglar SRC till DST löpande
-#   docker compose logs -f docmirror              # en rad "watch pass finished" per pass
-#   docker compose run --rm docmirror convert /src /dst     # engångskörning
-#   docker compose run --rm --no-deps docmirror check /dst  # kontrollera DST
-#   docker compose down                           # stoppa (utdata och state ligger kvar)
+#   docker compose up -d                          # watching: mirrors SRC to DST continuously
+#   docker compose logs -f docmirror              # one line "watch pass finished" per pass
+#   docker compose run --rm docmirror convert /src /dst     # one-off run
+#   docker compose run --rm --no-deps docmirror check /dst  # check DST
+#   docker compose down                           # stop (output and state remain)
 #
-# Modellerna väljs i .env med COMPOSE_PROFILES och DOCMIRROR_NO_VLM/DOCMIRROR_NO_SVG:
-#   (tom)      bara docling: text, tabeller och OCR (Tesseract, svenska); ingen modell
-#   vlm        + Granite Docling V2 på CPU för skannade sidor  (DOCMIRROR_NO_VLM=false)
-#   svg        + Unlimited-SVG på CPU för diagram               (DOCMIRROR_NO_SVG=false)
-#   vlm,svg    båda
-# Modellvikterna hämtas en gång: docker compose --profile fetch-models run --rm fetch-models
+# The models are chosen in .env with COMPOSE_PROFILES and DOCMIRROR_NO_VLM/DOCMIRROR_NO_SVG:
+#   (empty)    docling only: text, tables and OCR (Tesseract, Swedish); no model
+#   vlm        + Granite Docling V2 on CPU for scanned pages   (DOCMIRROR_NO_VLM=false)
+#   svg        + Unlimited-SVG on CPU for diagrams              (DOCMIRROR_NO_SVG=false)
+#   vlm,svg    both
+# The model weights are downloaded once: docker compose --profile fetch-models run --rm fetch-models
 #
-# Bara linux/amd64 (docling-rs-serve finns inte för arm64; Apple Silicon kör via Rosetta).
-# GPU-stacken (vLLM) och utvecklingsverktygen finns i repots compose.yaml.
-# Beslut: docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md.
+# linux/amd64 only (docling-rs-serve does not exist for arm64; Apple silicon runs via Rosetta).
+# The GPU stack (vLLM) and the development tools are in the repository's compose.yaml.
+# Decision: docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md.
 
 name: docmirror
 
 services:
-  # Speglingen: `docmirror watch /src /dst` som långlivad tjänst. FROM scratch, statisk
-  # binär, standardkonfigurationen inbakad (/config/config.toml).
+  # The mirroring: `docmirror watch /src /dst` as a long-lived service. FROM scratch, static
+  # binary, default configuration built in (/config/config.toml).
   docmirror:
     image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.1}
     command: ["watch", "/src", "/dst"]
     restart: unless-stopped
-    # Linux: sätt DOCMIRROR_UID/DOCMIRROR_GID till din egen användare (id -u, id -g), så
-    # att dst/ och state/ blir skrivbara. Docker Desktop behöver det inte.
+    # Linux: set DOCMIRROR_UID/DOCMIRROR_GID to your own user (id -u, id -g), so that
+    # dst/ and state/ become writable. Docker Desktop does not need it.
     user: "${DOCMIRROR_UID:-65532}:${DOCMIRROR_GID:-65532}"
     read_only: true
-    # tini vidarebefordrar SIGTERM: pågående filer blir klara, kontrollpunkt skrivs.
+    # tini forwards SIGTERM: files in progress are finished, a checkpoint is written.
     init: true
     stop_grace_period: 90s
     environment:
@@ -45,7 +45,7 @@ services:
       DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
       DOCMIRROR_SVG_TIMEOUT_SECS: ${CPU_SVG_TIMEOUT_SECS:-7200}
       DOCMIRROR_LOG_FORMAT: json
-      # Tidszon för den nattliga avstämningen (POSIX-sträng; avbilden saknar zoneinfo).
+      # Time zone for the nightly reconciliation (POSIX string; the image has no zoneinfo).
       TZ: ${WATCH_TZ:-CET-1CEST,M3.5.0,M10.5.0/3}
     volumes:
       - type: bind
@@ -57,13 +57,13 @@ services:
         target: /dst
         bind:
           create_host_path: true
-      # Journal, körloggar och statusfil. En state-katalog per DST.
+      # Journal, run logs and status file. One state directory per DST.
       - type: bind
         source: ${STATE_PATH:-./state}
         target: /state
         bind:
           create_host_path: true
-      # Egen konfiguration (valfritt): kopiera config.toml från repot och avkommentera.
+      # Own configuration (optional): copy config.toml from the repository and uncomment.
       # - ./config.toml:/config/config.toml:ro
     networks: [backend]
     healthcheck:
@@ -75,7 +75,7 @@ services:
     depends_on:
       docling:
         condition: service_healthy
-      # Väntas bara in när profilen är aktiv.
+      # Only waited for when the profile is active.
       granite-cpu:
         condition: service_healthy
         required: false
@@ -83,7 +83,7 @@ services:
         condition: service_healthy
         required: false
 
-  # Dokumentkonvertering (Rust-porten av Docling), OCR med Tesseract och svenska.
+  # Document conversion (the Rust port of Docling), OCR with Tesseract and Swedish.
   docling:
     image: ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d005249abb312f6b3a2f1d17d01cddec44323ddb8511d9f26152e140cce4c
     user: "10001:10001"
@@ -117,7 +117,7 @@ services:
       retries: 5
       start_period: 60s
 
-  # Granite Docling V2 på CPU (profilen vlm): skannade sidor. 500M: 15–130 s per sida,
+  # Granite Docling V2 on CPU (profile vlm): scanned pages. 500M: 15–130 s per page,
   # under 1 GiB RAM. 2B: GRANITE_MODEL=2b, GRANITE_CPU_MEM_LIMIT=8g, DOCLING_VLM_TIMEOUT=1200.
   granite-cpu:
     image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
@@ -144,8 +144,8 @@ services:
       retries: 5
       start_period: 300s
 
-  # Unlimited-SVG på CPU (profilen svg): diagram som SVG. Långsamt (minuter till över en
-  # timme per diagram) och minneskrävande (cirka 13 GiB under laddningen).
+  # Unlimited-SVG on CPU (profile svg): diagrams as SVG. Slow (minutes to over an hour
+  # per diagram) and memory-hungry (about 13 GiB while loading).
   svg-cpu:
     image: ${SVG_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-svg-cpu:0.1.1}
     profiles: [svg]
@@ -171,13 +171,13 @@ services:
       retries: 5
       start_period: 600s
 
-  # Engångsjobb: hämtar låsta modellrevisioner till volymen `models` (kräver internet;
-  # enda tjänsten med utgående trafik). FETCH_MODELS: granite-500m, granite-2b, svg
-  # (kommaseparerat). Använder granite-cpu-avbilden, som redan har huggingface_hub.
+  # One-off job: downloads pinned model revisions to the volume `models` (needs internet;
+  # the only service with outbound traffic). FETCH_MODELS: granite-500m, granite-2b, svg
+  # (comma-separated). Uses the granite-cpu image, which already has huggingface_hub.
   fetch-models:
     image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
     profiles: [fetch-models]
-    # root: en ny volym är root-ägd. Filerna görs läsbara för modelltjänsterna (65532).
+    # root: a new volume is owned by root. The files are made readable for the model services (65532).
     user: "0:0"
     entrypoint: ["python", "-c"]
     command:
@@ -208,15 +208,15 @@ services:
       - models:/models
     networks: [egress]
     restart: "no"
-    # Avbildens hälsokontroll gäller modelltjänsten, inte nedladdningen.
+    # The image's health check is for the model service, not the download.
     healthcheck:
       disable: true
 
 networks:
-  # Internt: docmirror, docling och modelltjänsterna når inget utanför maskinen.
+  # Internal: docmirror, docling and the model services reach nothing outside the machine.
   backend:
     internal: true
-  # Bara fetch-models.
+  # fetch-models only.
   egress: {}
 
 volumes:
