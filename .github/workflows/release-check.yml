@@ -1,0 +1,75 @@
+# Release-kontrollen på GitHub (beslut 0124): scripts/release-check.sh --watch på en
+# Linux-löpare, så att en release inte hänger på att någon kör kontrollen lokalt.
+#
+# Körs vid push till main när något annat än dokumentation ändras, och för hand:
+#   gh workflow run release-check.yml [-f ref=<gren eller sha>]
+# Release-agenten släpper bara om den senaste lyckade körningen gäller HEAD, eller en
+# commit där skillnaden mot HEAD bara är dokumentation (samma sökvägar som paths-ignore).
+# Stegen som kräver GPU, svg-worker-bygget eller modellvikterna (g, h, i) körs inte här.
+
+name: release-check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "examples/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Gren, tagg eller commit (standard: main)"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: release-check --watch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      # Löparen har cirka 20 GB ledigt; Docling, byggcachen och testavbilderna behöver mer.
+      - name: frigör disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+
+      - name: scripts/release-check.sh --watch
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: scripts/release-check.sh --watch
+
+      - name: sammanfattning
+        if: always()
+        run: |
+          summary=$(ls -1t "$RUNNER_TEMP"/docmirror-release.*/release-check-summary.md 2>/dev/null | head -n 1)
+          if [ -n "$summary" ]; then
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            mkdir -p release-check
+            cp -R "$(dirname "$summary")"/. release-check/
+          else
+            echo "release-check-summary.md missing" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-check
+          path: release-check/
+          if-no-files-found: warn
+          retention-days: 30
