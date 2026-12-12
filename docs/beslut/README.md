@@ -128,5 +128,6 @@ Regressionstester för granskningsfixarna heter `review_NN_*` (NN = fyndets numm
 | 0118 | [Ingen nattlig timer som driftform](0118-ingen-nattlig-timer.md) | WP11 | 2026-12-12 | Gällande |
 | 0119 | [Ingen svcctl: CPU-tjänsterna stoppas inte vid tomgång](0119-ingen-svcctl.md) | WP11 | 2026-12-12 | Gällande |
 | 0120 | [Modellgrind med vLLM:s sömnläge](0120-modellgrind-vllm-somn.md) | WP11 | 2026-12-12 | Gällande |
-| 0121 | [Leverans: avbilder på ghcr.io och en fristående compose-fil](0121-leverans-ghcr-och-fristaende-compose.md) | Release | 2026-12-12 | Gällande |
+| 0121 | [Leverans: avbilder på ghcr.io och en fristående compose-fil](0121-leverans-ghcr-och-fristaende-compose.md) | Release | 2026-12-12 | Gällande, delvis ersatt av [0123](0123-gpu-compose-for-anvandare.md) |
 | 0122 | [Användardokumentation på engelska](0122-dokumentation-pa-engelska.md) | Dokumentation | 2026-12-12 | Gällande |
+| 0123 | [GPU som vanligt körsätt: fristående compose-fil för GPU](0123-gpu-compose-for-anvandare.md) | Release | 2026-12-12 | Gällande |

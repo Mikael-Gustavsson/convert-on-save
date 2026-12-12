@@ -1,7 +1,7 @@
 # 0121 Leverans: avbilder på ghcr.io och en fristående compose-fil
 
 - **Datum:** 2026-12-12
-- **Status:** Gällande
+- **Status:** Gällande, delvis ersatt av [0123](0123-gpu-compose-for-anvandare.md) (GPU-stacken)
 - **Källa:** Genomlysning av vägen från README via releasen till en körande stack (2026-12-12). Användaren beslutade att repot blir publikt och att avbilderna publiceras på ghcr.io under `ghcr.io/mikael-gustavsson/`.
 
 ## Bakgrund
