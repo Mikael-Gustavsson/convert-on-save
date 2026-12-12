@@ -22,6 +22,7 @@ Underlag: `specifikation.md` (uppdraget; gäller vid konflikt), `docs/PRD.md` (k
 
 | Uppgift | Läs |
 |---|---|
+| Ta över arbetet: läge, öppna ärenden, fallgropar | [docs/handoff.md](docs/handoff.md) |
 | Ändra något som syns i `DST` (`.md`, markörer, index, assets) | [docs/kontrakt/utdata.md](docs/kontrakt/utdata.md), sedan [crates/docmirror/AGENTS.md](crates/docmirror/AGENTS.md) |
 | Rust-koden i `docmirror` | [crates/docmirror/AGENTS.md](crates/docmirror/AGENTS.md) |
 | Mocken av modelltjänsterna | [crates/mock-openai/AGENTS.md](crates/mock-openai/AGENTS.md) |
