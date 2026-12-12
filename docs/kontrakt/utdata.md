@@ -1,6 +1,6 @@
 # Output contract for `DST`
 
-Purpose: the invariants that must never be broken. The format is the public interface towards the search skill.
+Purpose: the invariants that must never be broken. The format is the public interface towards the search skill ([example](../../examples/skills/docmirror-search/SKILL.md)); a change to the markers, the source line or the front matter fields it uses must also be made there.
 
 The format of the source line, location markers, image-text block and index is a **public interface** towards the search skill. It may only be changed with a version bump of `schema` in the `_meta` entry in `_index.jsonl`.
 

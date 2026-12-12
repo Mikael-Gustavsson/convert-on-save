@@ -16,6 +16,9 @@ versioned separately with `schema` in the `_meta` record.
   vLLM v0.33.0 with the processor patch, built on the user's machine from the release tag
   through a git build context) in the profiles `vlm` and `svg`. Release files
   `compose.gpu.yaml`, `env.gpu.example` and `GPU.md`.
+- **`examples/skills/docmirror-search`**: an example skill that instructs an agent how
+  to search `DST` and cite each finding against the original in `SRC` (`source_url` and
+  page, slide or sheet), linked from the README.
 - `docs/drift/gpu.md`: requirements, setup and five checks that validate a GPU setup on
   the demo corpus, and the issue template "GPU setup report".
 - `scripts/release-check.sh` step k and the release workflow check the version

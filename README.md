@@ -120,6 +120,15 @@ rg -m1 '^source_url:' 'dst/presentationer/Projektöversikt.pptx.md'    # 3. the 
 The format is a public interface and only changes with a bumped `schema`:
 [docs/kontrakt/utdata.md](docs/kontrakt/utdata.md).
 
+### Searching with an AI agent
+
+[`examples/skills/docmirror-search`](examples/skills/docmirror-search/SKILL.md) is an
+example [skill](https://docs.claude.com/en/docs/claude-code/skills) that teaches an agent
+to search the mirror and to cite every finding against the original in `SRC`, with page,
+slide or sheet. Copy the directory to `.claude/skills/` in your project (or
+`~/.claude/skills/`) and tell the agent where `DST` is, or adapt the text to the
+instruction format of your own agent.
+
 ## Permissions
 
 `DST` must have **the same or narrower access than `SRC`**. The Markdown files contain
@@ -157,6 +166,7 @@ The full list: [docs/oppna-fragor.md](docs/oppna-fragor.md). Changes:
 | Settings and environment variables | [docs/drift/konfiguration.md](docs/drift/konfiguration.md), [config.toml](config.toml) |
 | All compose profiles (GPU, CPU, remote, mock), measured times | [docs/drift/profiler.md](docs/drift/profiler.md), [docs/drift/kommandon.md](docs/drift/kommandon.md) |
 | The output format | [docs/kontrakt/utdata.md](docs/kontrakt/utdata.md) |
+| Searching and citing with an AI agent | [examples/skills/docmirror-search](examples/skills/docmirror-search/SKILL.md) |
 | Architecture | [docs/arkitektur.md](docs/arkitektur.md) |
 | Background and assignment | [landscape analysis](omvarldsanalys-ai-first-dokumentlager.md) and [specifikation.md](specifikation.md) (both in Swedish), [docs/PRD.md](docs/PRD.md) |
 | Measured results | [docs/resultat.md](docs/resultat.md), [reports/](reports/) |
