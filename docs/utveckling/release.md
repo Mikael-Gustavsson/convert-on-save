@@ -1,46 +1,46 @@
 # Release
 
-Syfte: hur en release kontrolleras och görs. Skriptets detaljer står i [scripts/AGENTS.md](../../scripts/AGENTS.md).
+Purpose: how a release is checked and made. The script's details are in [scripts/AGENTS.md](../../scripts/AGENTS.md).
 
-Release-kontroll (PRD avsnitt 10; release-agenten `.claude/agents/release.md` kör den före tagg och GitHub-release):
+Release check (PRD section 10; the release agent `.claude/agents/release.md` runs it before the tag and the GitHub release):
 
 ```sh
 scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
-# sammanfattning: <tmp>/release-check-summary.md, loggar: <tmp>/logs/<steg>.log
+# summary: <tmp>/release-check-summary.md, logs: <tmp>/logs/<step>.log
 ```
 
-## Steg i release-kontrollen
+## Steps in the release check
 
-| Steg | Innehåll | Flagga |
+| Step | Contents | Flag |
 |---|---|---|
-| a git | ren arbetskopia, `Cargo.lock` incheckad | `--allow-dirty` ger bara varning |
-| b compose | `config -q` för alla profiler och kombinationer | |
-| c build | `lint`, `test`, `runtime` (`docmirror:release`), `mock-openai`; avbilden utan skal | |
+| a git | clean working copy, `Cargo.lock` checked in | `--allow-dirty` only gives a warning |
+| b compose | `config -q` for all profiles and combinations | |
+| c build | `lint`, `test`, `runtime` (`docmirror:release`), `mock-openai`; the image without a shell | |
 | d itest | `docling_live` (dev), `vlm_mock_live`/`svg_mock_live` (mock) | |
-| e e2e-cpu | korpusen, `evaluate --fail-under 1.0`, andra körningen 0, `--force`, `docmirror check` | |
-| f e2e-mock | `MOCK_SVG=ok` (`--fail-under 0.9`) och `MOCK_SVG=broken` | |
-| g svg-worker | bygg `docker/svg-worker.Dockerfile` | `--with-svg-worker` |
-| h gpu | `gpu_live_granite`, `gpu_live_svg`, `gpu_live_sleep` (tjänsterna med `MODEL_GATE=vllm-sleep`); utan GPU `skipped (no GPU)` | `--gpu` |
-| i cpu-models | `cpu-vlm` med riktig Granite 500M på CPU | `--cpu-models` |
-| j watch | `docmirror-watch-live` + `watch_mock_live` (inotify och polling) | `--watch` |
-| k deploy | den fristående stacken: `deploy/compose.yaml` + `env.example` i en tom katalog med avbilden från c; taggarna = versionen, `config` för alla lägen, `up -d` frisk, `check`, sökning, andra körningen 0 | |
+| e e2e-cpu | the corpus, `evaluate --fail-under 1.0`, second run 0, `--force`, `docmirror check` | |
+| f e2e-mock | `MOCK_SVG=ok` (`--fail-under 0.9`) and `MOCK_SVG=broken` | |
+| g svg-worker | build `docker/svg-worker.Dockerfile` | `--with-svg-worker` |
+| h gpu | `gpu_live_granite`, `gpu_live_svg`, `gpu_live_sleep` (the services with `MODEL_GATE=vllm-sleep`); without a GPU `skipped (no GPU)` | `--gpu` |
+| i cpu-models | `cpu-vlm` with real Granite 500M on CPU | `--cpu-models` |
+| j watch | `docmirror-watch-live` + `watch_mock_live` (inotify and polling) | `--watch` |
+| k deploy | the standalone stack: `deploy/compose.yaml` + `env.example` in an empty directory with the image from c; the tags = the version, `config` for all modes, `up -d` healthy, `check`, search, second run 0 | |
 
-## Release-agenten
+## The release agent
 
-`.claude/agents/release.md` släpper bara när kontrollen är grön: version ur `[workspace.package]`, tagg `v<version>` som inte får finnas, `CHANGELOG.md`-post, annoterad tagg och `gh release create --verify-tag`, väntar på arbetsflödet `release.yml` och kontrollerar att filerna finns och att avbilderna går att hämta anonymt. Kända begränsningar i release-anteckningarna tas ur [docs/oppna-fragor.md](../oppna-fragor.md).
+`.claude/agents/release.md` releases only when the check is green: version from `[workspace.package]`, tag `v<version>` that must not already exist, `CHANGELOG.md` entry, annotated tag and `gh release create --verify-tag`, waits for the `release.yml` workflow and checks that the files exist and that the images can be pulled anonymously. The release notes and `CHANGELOG.md` are written in English (Keep a Changelog, with the sections Added/Changed/Fixed/Known limitations). Known limitations in the release notes are taken from [docs/oppna-fragor.md](../oppna-fragor.md).
 
-## Beslut
+## Decisions
 
-[0084](../beslut/0084-release-check-skript.md), [0085](../beslut/0085-runtime-utan-skal.md), [0086](../beslut/0086-gpu-detektering.md), [0090](../beslut/0090-release-agenten.md), [0091](../beslut/0091-readme-och-changelog.md), [0111](../beslut/0111-release-check-cpu-models.md), [0088](../beslut/0088-evaluate-report-label.md), [0083](../beslut/0083-reports-i-repot.md), [0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md). Resultat: [docs/resultat.md](../resultat.md).
+[0084](../beslut/0084-release-check-skript.md), [0085](../beslut/0085-runtime-utan-skal.md), [0086](../beslut/0086-gpu-detektering.md), [0090](../beslut/0090-release-agenten.md), [0091](../beslut/0091-readme-och-changelog.md), [0111](../beslut/0111-release-check-cpu-models.md), [0088](../beslut/0088-evaluate-report-label.md), [0083](../beslut/0083-reports-i-repot.md), [0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md). Results: [docs/resultat.md](../resultat.md).
 
-## Publicering (ghcr.io och releasens filer)
+## Publishing (ghcr.io and the release files)
 
-`.github/workflows/release.yml` startar när en GitHub-release publiceras (eller `gh workflow run release.yml -f tag=v<version>`):
+`.github/workflows/release.yml` starts when a GitHub release is published (or `gh workflow run release.yml -f tag=v<version>`):
 
-1. **version**: taggen = `[workspace.package]` = taggarna i `deploy/compose.yaml`.
-2. **images**: bygger `runtime` ur `docker/docmirror.Dockerfile`, `docker/granite-cpu.Dockerfile` och `docker/svg-cpu.Dockerfile` för `linux/amd64` och publicerar `ghcr.io/mikael-gustavsson/{docmirror,docmirror-granite-cpu,docmirror-svg-cpu}` med taggarna `<version>`, `<major>.<minor>` och `latest`.
-3. **assets**: skriver in digesterna i en kopia av `deploy/compose.yaml`, packar testkorpusen som `docmirror-demo.tar.gz` (`demo/`), röktestar stacken med de publicerade avbilderna precis som snabbstarten, och laddar sedan upp `compose.yaml`, `env.example`, `QUICKSTART.md` och `docmirror-demo.tar.gz` och lägger till `## Avbilder` i anteckningarna. Till sist kontrolleras att avbilderna går att hämta anonymt (varning annars).
+1. **version**: the tag = `[workspace.package]` = the tags in `deploy/compose.yaml`.
+2. **images**: builds `runtime` from `docker/docmirror.Dockerfile`, `docker/granite-cpu.Dockerfile` and `docker/svg-cpu.Dockerfile` for `linux/amd64` and publishes `ghcr.io/mikael-gustavsson/{docmirror,docmirror-granite-cpu,docmirror-svg-cpu}` with the tags `<version>`, `<major>.<minor>` and `latest`.
+3. **assets**: writes the digests into a copy of `deploy/compose.yaml`, packs the test corpus as `docmirror-demo.tar.gz` (`demo/`), smoke-tests the stack with the published images exactly like the quick start, and then uploads `compose.yaml`, `env.example`, `QUICKSTART.md` and `docmirror-demo.tar.gz` and appends `## Avbilder` to the notes. Finally it checks that the images can be pulled anonymously (warning otherwise).
 
-**Före en release:** höj versionen i `[workspace.package]`, i `Cargo.lock` (`cargo update --workspace`) och i alla `ghcr.io/mikael-gustavsson/…:<version>` i `deploy/compose.yaml`. Steg k och arbetsflödet stoppar annars.
+**Before a release:** bump the version in `[workspace.package]`, in `Cargo.lock` (`cargo update --workspace`) and in all `ghcr.io/mikael-gustavsson/…:<version>` in `deploy/compose.yaml`. Otherwise step k and the workflow stop.
 
-Första gången ett paket publiceras kan det bli privat. Då ändras synligheten för hand: GitHub → Packages → paketet → Package settings → Change visibility → Public. Beslut: [0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md).
+The first time a package is published it may become private. The visibility is then changed by hand: GitHub → Packages → the package → Package settings → Change visibility → Public. Decision: [0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md).
