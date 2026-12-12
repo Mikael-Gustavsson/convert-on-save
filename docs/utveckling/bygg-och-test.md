@@ -1,72 +1,72 @@
-# Bygga och testa
+# Building and testing
 
-Syfte: utvecklingskommandona, flerstegsbyggets mål och tester mot riktig Docling. Integrationstester med mockar, `watch`, GPU och CPU-modeller står i [docs/utveckling/integrationstester.md](integrationstester.md).
+Purpose: the development commands, the multi-stage build's targets and tests against real Docling. Integration tests with mocks, `watch`, GPU and CPU models are described in [docs/utveckling/integrationstester.md](integrationstester.md).
 
 
-**Agenten får inte anta eller installera en lokal Rust- eller Python-verktygskedja.** Det enda som krävs på värden är Docker (med BuildKit och compose v2) eller Podman.
+**The agent must not assume or install a local Rust or Python toolchain.** The only thing required on the host is Docker (with BuildKit and compose v2) or Podman.
 
-Engångsinställningar per klon:
+One-time settings per clone:
 
 ```sh
-git config --local core.hooksPath .githooks   # pre-commit kör lint + test i container
-cp .env.example .env                          # sätt SRC_PATH, DST_PATH, SOURCE_URL_BASE
+git config --local core.hooksPath .githooks   # pre-commit runs lint + test in a container
+cp .env.example .env                          # set SRC_PATH, DST_PATH, SOURCE_URL_BASE
 ```
 
-Utveckling (profilen `dev`, källkoden bind-monterad på `/work`, cargo-cache i namngivna volymer):
+Development (the `dev` profile, source code bind-mounted at `/work`, cargo cache in named volumes):
 
 ```sh
-docker compose --profile dev run --rm fmt      # cargo fmt --all (skriver i källträdet)
+docker compose --profile dev run --rm fmt      # cargo fmt --all (writes to the source tree)
 docker compose --profile dev run --rm lint     # cargo fmt --check + clippy -D warnings
 docker compose --profile dev run --rm test     # cargo test --locked
 ```
 
-Samma kontroller som flerstegsbygge (det som pre-commit och CI kör):
+The same checks as a multi-stage build (what pre-commit and CI run):
 
 ```sh
 docker build -f docker/docmirror.Dockerfile --target lint .
 docker build -f docker/docmirror.Dockerfile --target test .
 docker build -f docker/docmirror.Dockerfile --target runtime -t docmirror:dev .
 docker run --rm docmirror:dev --help
-docker run --rm docmirror:dev healthcheck      # kod 0 om konfigurationen går att läsa och är giltig
-docker compose build docmirror                 # samma runtime-avbild via compose
+docker run --rm docmirror:dev healthcheck      # code 0 if the configuration can be read and is valid
+docker compose build docmirror                 # the same runtime image via compose
 ```
 
-Uppdatera `Cargo.lock` (t.ex. efter ändrade beroenden):
+Update `Cargo.lock` (e.g. after changed dependencies):
 
 ```sh
 docker compose --profile dev run --rm test cargo update --workspace
 ```
 
-Stegen i `docker/docmirror.Dockerfile`: [docker/docs/docmirror-dockerfile.md](../../docker/docs/docmirror-dockerfile.md). Pre-commit-hooken bygger `lint` och `test` om någon staged fil ligger utanför `docs/` och inte är en `.md`-fil.
+The stages in `docker/docmirror.Dockerfile`: [docker/docs/docmirror-dockerfile.md](../../docker/docs/docmirror-dockerfile.md). The pre-commit hook builds `lint` and `test` if any staged file is outside `docs/` and is not an `.md` file.
 
-## Tester mot riktig Docling
+## Tests against real Docling
 
-Integrationstester mot riktig `docling-rs-serve` (CPU) är `#[ignore]` och heter `docling_live_*`; tjänsten `itest` startar `docling` (profilen `dev`) och kör dem:
+Integration tests against real `docling-rs-serve` (CPU) are `#[ignore]` and named `docling_live_*`; the `itest` service starts `docling` (the `dev` profile) and runs them:
 
 ```sh
 docker compose --profile dev run --rm itest   # cargo test -- --ignored docling_live, DOCLING_URL=http://docling:5001
-docker compose --profile dev down             # stoppar docling igen
+docker compose --profile dev down             # stops docling again
 ```
 
-Frågekontrollen (`questions.jsonl`, samma implementation som `evaluate`: sökord skiftlägesokänsligt på samma rad i alla `.md`, källa ur frontmatter, läge ur närmaste markör) och invarianterna mot ett befintligt `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` godtar namngivna missar (t.ex. i profilen `mock`, där mock-VLM:en ersätter den skannade PDF:ens text):
+The question check (`questions.jsonl`, the same implementation as `evaluate`: keywords case-insensitively on the same line in any `.md`, source from the front matter, location from the nearest marker) and the invariants against an existing `DST`; `DOCMIRROR_EXPECT_MISSES=q06,q07` accepts named misses (e.g. in the `mock` profile, where the mock VLM replaces the scanned PDF's text):
 
 ```sh
 docker compose --profile dev run --rm -v <DST>:/e2e:ro -e DOCMIRROR_CHECK_DST=/e2e test \
   cargo test --locked --test docling_live -- --ignored questions_from_env --nocapture
 ```
 
-## CPU-modellservrarnas tester
+## Tests of the CPU model servers
 
 ```sh
 docker build -f docker/granite-cpu.Dockerfile --target test docker   # pytest
 docker build -f docker/svg-cpu.Dockerfile --target test docker
 ```
 
-Mer: [docker/cpu-server/AGENTS.md](../../docker/cpu-server/AGENTS.md).
+More: [docker/cpu-server/AGENTS.md](../../docker/cpu-server/AGENTS.md).
 
-## Köra från källkod (repots `compose.yaml`)
+## Running from source (the repo's `compose.yaml`)
 
-Användare utan klon följer [deploy/README.md](../../deploy/README.md). Med en klon byggs avbilderna lokalt och alla profiler finns (GPU, `mock`, `remote`, `docling-py`, `dev`; [docs/drift/profiler.md](../drift/profiler.md)). Profilen `cpu` kräver ingen GPU.
+Users without a clone follow [deploy/README.md](../../deploy/README.md). With a clone the images are built locally and all profiles are available (GPU, `mock`, `remote`, `docling-py`, `dev`; [docs/drift/profiler.md](../drift/profiler.md)). The `cpu` profile requires no GPU.
 
 Linux:
 
@@ -74,13 +74,13 @@ Linux:
 git clone https://github.com/Mikael-Gustavsson/convert-on-save.git
 cd convert-on-save
 cp .env.example .env
-# Redigera .env: SRC_PATH=/srv/projekt, DST_PATH=/srv/projekt-md,
+# Edit .env: SRC_PATH=/srv/projekt, DST_PATH=/srv/projekt-md,
 # SOURCE_URL_BASE=file://filserver.example/projekt/
 mkdir -p /srv/projekt-md
-sudo chown 65532:65532 /srv/projekt-md          # containern kör som 65532
+sudo chown 65532:65532 /srv/projekt-md          # the container runs as 65532
 docker compose --profile cpu build docmirror-cpu
 docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
-docker compose --profile cpu down               # stoppar docling
+docker compose --profile cpu down               # stops docling
 ```
 
 Windows (PowerShell, Docker Desktop):
@@ -89,14 +89,14 @@ Windows (PowerShell, Docker Desktop):
 git clone https://github.com/Mikael-Gustavsson/convert-on-save.git
 cd convert-on-save
 Copy-Item .env.example .env
-# Redigera .env, t.ex. SRC_PATH=D:/projekt, DST_PATH=D:/projekt-md (snedstreck)
+# Edit .env, e.g. SRC_PATH=D:/projekt, DST_PATH=D:/projekt-md (forward slashes)
 New-Item -ItemType Directory -Force D:\projekt-md
 docker compose --profile cpu build docmirror-cpu
 docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
 docker compose --profile cpu down
 ```
 
-Git Bash: sätt `MSYS_NO_PATHCONV=1`, annars skrivs `/src` och `/dst` om till Windows-sökvägar. Bevakning och engångskörning: [docs/drift/bevakning.md](../drift/bevakning.md). Utvärdering med testkorpusens frågor:
+Git Bash: set `MSYS_NO_PATHCONV=1`, otherwise `/src` and `/dst` are rewritten to Windows paths. Watching and one-off runs: [docs/drift/bevakning.md](../drift/bevakning.md). Evaluation with the test corpus questions:
 
 ```sh
 docker compose --profile cpu run --rm \
@@ -104,4 +104,4 @@ docker compose --profile cpu run --rm \
   docmirror-cpu evaluate /src /dst --force --report-label cpu --fail-under 0.9
 ```
 
-`evaluate` kör `convert` och skriver en rapport utanför `DST`: genomströmning per filtyp, statusfördelning, SVG-statistik, hur mycket bildtext som blev `<text>` i SVG:erna, original bredvid renderad SVG, och sök- och spårbarhetstestet. Rapporter från release-kontrollen: [reports/](../../reports/).
+`evaluate` runs `convert` and writes a report outside `DST`: throughput per file type, status distribution, SVG statistics, how much image text became `<text>` in the SVGs, original next to rendered SVG, and the search and traceability test. Reports from the release check: [reports/](../../reports/).
