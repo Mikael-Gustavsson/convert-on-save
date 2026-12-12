@@ -11,8 +11,10 @@ versioned separately with `schema` in the `_meta` record.
 ### Changed
 
 - **Documentation in English** (decision 0122): `README.md`, this changelog,
-  `deploy/README.md` (`QUICKSTART.md`), the release notes and everything in `docs/`,
-  including the decisions and diagrams. File names are unchanged.
+  `deploy/README.md` (`QUICKSTART.md`), `deploy/env.example`, the release notes, the
+  diagrams and the user-facing documents in `docs/` (architecture, output contract,
+  operations, development, open questions, results). Decisions and internal working
+  documents stay in Swedish. File names are unchanged.
 
 ## [0.1.1] - 2026-12-12
 

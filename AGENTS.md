@@ -15,7 +15,7 @@ Underlag: `specifikation.md` (uppdraget; gäller vid konflikt), `docs/PRD.md` (k
 - Checka aldrig in modellvikter, `.env` eller testdata med personuppgifter.
 - Nya crates kräver motivering i commit-meddelandet. `Cargo.lock` checkas in, alla byggen körs med `--locked`, tredjepartsavbilder låses med tagg + digest.
 - `fmt`, `lint` och `test` ska vara gröna före varje commit. Pre-commit-hooken kör dem i container (aktiveras med `git config --local core.hooksPath .githooks`); hoppa aldrig över den.
-- **Kod, identifierare och användardokumentation på engelska** (`README.md`, `CHANGELOG.md`, `deploy/README.md`, release-anteckningar och allt i `docs/`; [beslut 0122](docs/beslut/0122-dokumentation-pa-engelska.md)). Agentinstruktioner (`AGENTS.md`) och kodkommentarer får vara på svenska. Fel- och loggmeddelanden på engelska.
+- **Kod, identifierare och användardokumentation på engelska** (`README.md`, `CHANGELOG.md`, `deploy/README.md`, release-anteckningar och användarnära dokument i `docs/`; [beslut 0122](docs/beslut/0122-dokumentation-pa-engelska.md)). Agentinstruktioner (`AGENTS.md`), beslut, interna arbetsdokument och kodkommentarer får vara på svenska. Fel- och loggmeddelanden på engelska.
 - **Nya beslut** skrivs som en ny fil i [docs/beslut/](docs/beslut/README.md), aldrig i `AGENTS.md`. Avvikelser från `specifikation.md` kräver ett beslut. Nya öppna frågor förs in i [docs/oppna-fragor.md](docs/oppna-fragor.md).
 
 ## Uppgift → läs detta
