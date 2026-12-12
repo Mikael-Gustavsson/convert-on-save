@@ -572,6 +572,16 @@ step_deploy() {
         echo "deploy: COMPOSE_PROFILES='$p' config -q"
         COMPOSE_PROFILES=$p dcd config -q || { err "deploy/compose.yaml invalid for profiles '$p'"; return 1; }
     done
+    # GPU-filen (beslut 0123): versionen, git-kontexten och konfigurationen för alla lägen.
+    grep -q "ghcr.io/mikael-gustavsson/docmirror:$version}" deploy/compose.gpu.yaml \
+        && grep -q "convert-on-save.git#v$version:docker" deploy/compose.gpu.yaml \
+        && grep -q "docmirror-svg-gpu:$version}" deploy/compose.gpu.yaml \
+        || { err "deploy/compose.gpu.yaml does not reference version $version"; return 1; }
+    for p in "" vlm svg "vlm,svg" fetch-models; do
+        echo "deploy: compose.gpu.yaml COMPOSE_PROFILES='$p' config -q"
+        COMPOSE_PROFILES=$p docker compose -f deploy/compose.gpu.yaml --env-file deploy/env.gpu.example config -q \
+            || { err "deploy/compose.gpu.yaml invalid for profiles '$p'"; return 1; }
+    done
 
     echo "deploy: docker compose up -d --wait"
     dcd up -d --wait --wait-timeout 300 || { dcd logs --tail 50; err "deploy stack did not become healthy"; return 1; }

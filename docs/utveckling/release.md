@@ -23,7 +23,7 @@ scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--wit
 | h gpu | `gpu_live_granite`, `gpu_live_svg`, `gpu_live_sleep` (the services with `MODEL_GATE=vllm-sleep`); without a GPU `skipped (no GPU)` | `--gpu` |
 | i cpu-models | `cpu-vlm` with real Granite 500M on CPU | `--cpu-models` |
 | j watch | `docmirror-watch-live` + `watch_mock_live` (inotify and polling) | `--watch` |
-| k deploy | the standalone stack: `deploy/compose.yaml` + `env.example` in an empty directory with the image from c; the tags = the version, `config` for all modes, `up -d` healthy, `check`, search, second run 0 | |
+| k deploy | the standalone stack: `deploy/compose.yaml` + `env.example` in an empty directory with the image from c; the tags = the version, `config` for all modes, `up -d` healthy, `check`, search, second run 0; for `deploy/compose.gpu.yaml` the version references and `config` for all modes | |
 
 ## The release agent
 
@@ -39,8 +39,8 @@ scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--wit
 
 1. **version**: the tag = `[workspace.package]` = the tags in `deploy/compose.yaml`.
 2. **images**: builds `runtime` from `docker/docmirror.Dockerfile`, `docker/granite-cpu.Dockerfile` and `docker/svg-cpu.Dockerfile` for `linux/amd64` and publishes `ghcr.io/mikael-gustavsson/{docmirror,docmirror-granite-cpu,docmirror-svg-cpu}` with the tags `<version>`, `<major>.<minor>` and `latest`.
-3. **assets**: writes the digests into a copy of `deploy/compose.yaml`, packs the test corpus as `docmirror-demo.tar.gz` (`demo/`), smoke-tests the stack with the published images exactly like the quick start, and then uploads `compose.yaml`, `env.example`, `QUICKSTART.md` and `docmirror-demo.tar.gz` and appends `## Images` to the notes. Finally it checks that the images can be pulled anonymously (warning otherwise).
+3. **assets**: writes the digests into copies of `deploy/compose.yaml` and `deploy/compose.gpu.yaml`, packs the test corpus as `docmirror-demo.tar.gz` (`demo/`), smoke-tests the stack with the published images exactly like the quick start, checks `config` of the GPU file for all modes (no GPU in Actions), and then uploads `compose.yaml`, `env.example`, `QUICKSTART.md`, `docmirror-demo.tar.gz`, `compose.gpu.yaml`, `env.gpu.example` and `GPU.md` and appends `## Images` to the notes. Finally it checks that the images can be pulled anonymously (warning otherwise).
 
-**Before a release:** bump the version in `[workspace.package]`, in `Cargo.lock` (`cargo update --workspace`) and in all `ghcr.io/mikael-gustavsson/…:<version>` in `deploy/compose.yaml`. Otherwise step k and the workflow stop.
+**Before a release:** bump the version in `[workspace.package]`, in `Cargo.lock` (`cargo update --workspace`) and in all `ghcr.io/mikael-gustavsson/…:<version>` in `deploy/compose.yaml`, and the three version references in `deploy/compose.gpu.yaml` (`docmirror:<version>`, `.git#v<version>:docker`, `docmirror-svg-gpu:<version>`; [0123](../beslut/0123-gpu-compose-for-anvandare.md)). Otherwise step k and the workflow stop.
 
 The first time a package is published it may become private. The visibility is then changed by hand: GitHub → Packages → the package → Package settings → Change visibility → Public. Decision: [0121](../beslut/0121-leverans-ghcr-och-fristaende-compose.md).

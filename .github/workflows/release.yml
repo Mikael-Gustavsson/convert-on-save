@@ -48,6 +48,12 @@ jobs:
             grep -q "$REGISTRY/$img:$version}" deploy/compose.yaml \
               || { echo "::error::deploy/compose.yaml does not reference $img:$version"; exit 1; }
           done
+          grep -q "$REGISTRY/docmirror:$version}" deploy/compose.gpu.yaml \
+            || { echo "::error::deploy/compose.gpu.yaml does not reference docmirror:$version"; exit 1; }
+          grep -q "convert-on-save.git#v$version:docker" deploy/compose.gpu.yaml \
+            || { echo "::error::deploy/compose.gpu.yaml does not build svg-gpu from v$version"; exit 1; }
+          grep -q "docmirror-svg-gpu:$version}" deploy/compose.gpu.yaml \
+            || { echo "::error::deploy/compose.gpu.yaml does not tag svg-gpu as $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
 
@@ -131,18 +137,22 @@ jobs:
         run: |
           mkdir -p dist
           cp deploy/compose.yaml dist/compose.yaml
+          cp deploy/compose.gpu.yaml dist/compose.gpu.yaml
           : > dist/digests.txt
           for img in docmirror docmirror-granite-cpu docmirror-svg-cpu; do
             ref="$REGISTRY/$img:$VERSION"
             digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
             case "$digest" in sha256:*) ;; *) echo "::error::no digest for $ref"; exit 1 ;; esac
-            sed -i "s|$ref}|$ref@$digest}|" dist/compose.yaml
+            sed -i "s|$ref}|$ref@$digest}|" dist/compose.yaml dist/compose.gpu.yaml
             echo "$ref@$digest" >> dist/digests.txt
           done
           cat dist/digests.txt
           [ "$(grep -c '@sha256:' dist/compose.yaml)" -ge 4 ] || { echo "::error::digests missing in compose.yaml"; exit 1; }
+          grep -q "$REGISTRY/docmirror:$VERSION@sha256:" dist/compose.gpu.yaml || { echo "::error::digest missing in compose.gpu.yaml"; exit 1; }
           cp deploy/env.example dist/env.example
+          cp deploy/env.gpu.example dist/env.gpu.example
           cp deploy/README.md dist/QUICKSTART.md
+          cp docs/drift/gpu.md dist/GPU.md
           mkdir -p demo-root && cp -R tests/fixtures/corpus demo-root/demo
           # pax: UTF-8-namn (å, ä, ö) packas upp rätt även med tar.exe på Windows.
           tar --format=pax --owner=0 --group=0 --sort=name -C demo-root -czf dist/docmirror-demo.tar.gz demo
@@ -168,11 +178,18 @@ jobs:
           rg_hits=$(grep -rl -i 'styrgrupp' dst --include='*.md' | wc -l)
           [ "$rg_hits" -ge 2 ] || { echo "::error::expected 'styrgrupp' in at least 2 documents, found $rg_hits"; exit 1; }
           docker compose down
+          # GPU-filen: ingen GPU i Actions, så bara konfigurationen för alla lägen.
+          cp ../dist/compose.gpu.yaml compose.yaml
+          cp ../dist/env.gpu.example .env
+          for p in "" vlm svg "vlm,svg" fetch-models; do
+            COMPOSE_PROFILES=$p docker compose config -q || { echo "::error::compose.gpu.yaml invalid for profiles '$p'"; exit 1; }
+          done
 
       - name: ladda upp till releasen
         run: |
           gh release upload "$TAG" --clobber \
-            dist/compose.yaml dist/env.example dist/QUICKSTART.md dist/docmirror-demo.tar.gz
+            dist/compose.yaml dist/env.example dist/QUICKSTART.md dist/docmirror-demo.tar.gz \
+            dist/compose.gpu.yaml dist/env.gpu.example dist/GPU.md
           {
             echo
             echo "## Images"
