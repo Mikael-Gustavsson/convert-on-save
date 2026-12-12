@@ -1,0 +1,277 @@
+# docmirror on an NVIDIA GPU: standalone compose file for users (no clone needed).
+#
+# The GPU counterpart of compose.yaml. Download it from the release together with
+# env.gpu.example and the demo corpus, and save it as compose.yaml; see docs/drift/gpu.md
+# (GPU.md in the release). Granite Docling V2 and Unlimited-SVG run in vLLM on the GPU.
+#
+#   docker compose --profile fetch-models run --rm fetch-models   # model weights, once
+#   docker compose build svg-gpu                  # Unlimited-SVG image, once (~10 GB)
+#   docker compose up -d                          # watching: mirrors SRC to DST continuously
+#   docker compose logs -f docmirror              # one line "watch pass finished" per pass
+#   docker compose run --rm docmirror convert /src /dst     # one-off run
+#   docker compose run --rm --no-deps docmirror check /dst  # check DST
+#   docker compose down                           # stop (output and state remain)
+#
+# The models are chosen in .env with COMPOSE_PROFILES and DOCMIRROR_NO_VLM/DOCMIRROR_NO_SVG:
+#   vlm,svg    both on the GPU (default in env.gpu.example)
+#   vlm        Granite Docling V2 only               (DOCMIRROR_NO_SVG=true)
+#   svg        Unlimited-SVG only                    (DOCMIRROR_NO_VLM=true)
+#
+# Requires Linux with the NVIDIA Container Toolkit, or Docker Desktop with WSL2 GPU
+# support, an NVIDIA driver for CUDA 13 (580 or newer), linux/amd64.
+# The svg-gpu image is built from this release's tag in the repository (git build
+# context): Unlimited-SVG needs a patch to vLLM's image processor that is applied at
+# build time and verified by the build (docker/svg-worker.Dockerfile).
+# Decision: docs/beslut/0123-gpu-compose-for-anvandare.md.
+
+name: docmirror
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  # The mirroring: `docmirror watch /src /dst` as a long-lived service. FROM scratch, static
+  # binary, default configuration built in (/config/config.toml).
+  docmirror:
+    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.1}
+    command: ["watch", "/src", "/dst"]
+    restart: unless-stopped
+    # Linux: set DOCMIRROR_UID/DOCMIRROR_GID to your own user (id -u, id -g), so that
+    # dst/ and state/ become writable. Docker Desktop does not need it.
+    user: "${DOCMIRROR_UID:-65532}:${DOCMIRROR_GID:-65532}"
+    read_only: true
+    # tini forwards SIGTERM: files in progress are finished, a checkpoint is written.
+    init: true
+    stop_grace_period: 90s
+    environment:
+      DOCMIRROR_SOURCE_URL_BASE: ${SOURCE_URL_BASE:-}
+      DOCMIRROR_NO_VLM: ${DOCMIRROR_NO_VLM:-false}
+      DOCMIRROR_NO_SVG: ${DOCMIRROR_NO_SVG:-false}
+      DOCMIRROR_VLM_MODEL: ${GRANITE_MODEL:-500m}
+      DOCMIRROR_MODEL_GATE: ${MODEL_GATE:-none}
+      DOCMIRROR_LOG_FORMAT: json
+      # Time zone for the nightly reconciliation (POSIX string; the image has no zoneinfo).
+      TZ: ${WATCH_TZ:-CET-1CEST,M3.5.0,M10.5.0/3}
+    volumes:
+      - type: bind
+        source: ${SRC_PATH:-./demo}
+        target: /src
+        read_only: true
+      - type: bind
+        source: ${DST_PATH:-./dst}
+        target: /dst
+        bind:
+          create_host_path: true
+      # Journal, run logs and status file. One state directory per DST.
+      - type: bind
+        source: ${STATE_PATH:-./state}
+        target: /state
+        bind:
+          create_host_path: true
+      # Own configuration (optional): copy config.toml from the repository and uncomment.
+      # - ./config.toml:/config/config.toml:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "/docmirror", "healthcheck", "--watch"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      docling:
+        condition: service_healthy
+      # Only waited for when the profile is active.
+      granite-gpu:
+        condition: service_healthy
+        required: false
+      svg-gpu:
+        condition: service_healthy
+        required: false
+
+  # Document conversion (the Rust port of Docling), OCR with Tesseract and Swedish. Runs
+  # on the CPU; the VLM calls go to granite-vlm on the GPU.
+  docling:
+    image: ghcr.io/docling-project/docling-rs-serve:2.100.1@sha256:841d005249abb312f6b3a2f1d17d01cddec44323ddb8511d9f26152e140cce4c
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        case "$${GRANITE_MODEL}" in
+          500m|2b) ;;
+          *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+        esac
+        export DOCLING_RS_VLM_MODEL="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+        if [ "$${GRANITE_MODEL}" = 500m ]; then
+          export DOCLING_RS_VLM_EXTRA_BODY='{"mm_processor_kwargs":{"fine_route":true}}'
+        fi
+        exec docling-serve --addr 0.0.0.0:5001 --warmup --no-ui
+    environment:
+      DOCLING_RS_VLM_ENDPOINT: http://granite-vlm:8000/v1
+      DOCLING_RS_VLM_TIMEOUT: ${DOCLING_VLM_TIMEOUT:-600}
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      DOCLING_RS_OCR_ENGINE: tesseract
+      DOCLING_RS_OCR_LANG: swe
+    expose: ["5001"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5001/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # Granite Docling V2 in vLLM v0.35.0 on the GPU (profile vlm): scanned pages.
+  # GRANITE_MODEL=500m|2b selects the repository and pinned revision. 500m runs with
+  # --gpu-memory-utilization GRANITE_GPU_MEMORY_UTILIZATION (default 0.30, so that
+  # svg-gpu fits on the same card) and --trust-request-mm-kwargs (fine route per call).
+  # 2b uses vLLM's default (0.9) unless GRANITE_GPU_MEMORY_UTILIZATION is set; set it when
+  # svg-gpu shares the card.
+  granite-gpu:
+    <<: *gpu
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    profiles: [vlm]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        case "$${GRANITE_MODEL}" in
+          500m)
+            revision=5c755096c2bda47ca448794fb842f758dd959a58
+            set -- --gpu-memory-utilization "$${GRANITE_GPU_MEMORY_UTILIZATION:-0.30}" --trust-request-mm-kwargs
+            ;;
+          2b)
+            revision=1188de9c73d1944d15bbd03ea8691fffe9d1ac09
+            set --
+            if [ -n "$${GRANITE_GPU_MEMORY_UTILIZATION:-}" ]; then
+              set -- --gpu-memory-utilization "$${GRANITE_GPU_MEMORY_UTILIZATION}"
+            fi
+            ;;
+          *) echo "GRANITE_MODEL must be 500m or 2b, got '$${GRANITE_MODEL}'" >&2; exit 64 ;;
+        esac
+        # Sleep mode (frees the GPU memory when idle) only with MODEL_GATE=vllm-sleep.
+        if [ "$${MODEL_GATE:-none}" = vllm-sleep ]; then
+          export VLLM_SERVER_DEV_MODE=1
+          set -- "$$@" --enable-sleep-mode
+        fi
+        repo="ibm-granite/granite-docling-v2-$${GRANITE_MODEL}"
+        echo "granite-vlm: $${repo}@$${revision} $$*"
+        exec vllm serve "$${repo}" \
+          --revision "$${revision}" \
+          --served-model-name "$${repo}" \
+          --model-impl transformers \
+          --max-model-len 32768 \
+          --max-num-batched-tokens 16384 \
+          --limit-mm-per-prompt '{"image": 1}' \
+          --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}' \
+          --api-server-count 2 \
+          --host 0.0.0.0 \
+          --port 8000 \
+          "$$@"
+    environment:
+      GRANITE_MODEL: ${GRANITE_MODEL:-500m}
+      GRANITE_GPU_MEMORY_UTILIZATION: ${GRANITE_GPU_MEMORY_UTILIZATION:-}
+      MODEL_GATE: ${MODEL_GATE:-none}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - models:/models
+    shm_size: 8gb
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [granite-vlm]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 900s
+
+  # Unlimited-SVG in vLLM v0.33.0 with the processor patch (profile svg): diagrams as
+  # SVG. Built from the release tag: `docker compose build svg-gpu`. The image's start
+  # script runs `vllm serve baidu/Unlimited-SVG` at a pinned revision with
+  # --gpu-memory-utilization SVG_GPU_MEMORY_UTILIZATION (default 0.55).
+  svg-gpu:
+    <<: *gpu
+    build:
+      context: https://github.com/Mikael-Gustavsson/convert-on-save.git#v0.1.1:docker
+      dockerfile: svg-worker.Dockerfile
+      target: runtime
+    image: ${SVG_GPU_IMAGE:-docmirror-svg-gpu:0.1.1}
+    profiles: [svg]
+    environment:
+      CUDA_VISIBLE_DEVICES: ${SVG_CUDA_VISIBLE_DEVICES:-0}
+      SVG_GPU_MEMORY_UTILIZATION: ${SVG_GPU_MEMORY_UTILIZATION:-0.55}
+      MODEL_GATE: ${MODEL_GATE:-none}
+    volumes:
+      - models:/models
+    shm_size: 8gb
+    expose: ["8000"]
+    networks:
+      backend:
+        aliases: [svg-worker]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 900s
+
+  # One-off job: downloads pinned model revisions to the volume `models` (needs internet;
+  # the only service with outbound traffic). FETCH_MODELS: granite-500m, granite-2b, svg
+  # (comma-separated). Uses the vLLM image, which you pull anyway and which has
+  # huggingface_hub.
+  fetch-models:
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    profiles: [fetch-models]
+    user: "0:0"
+    entrypoint: ["python3", "-c"]
+    command:
+      - |
+        import os, subprocess
+        from huggingface_hub import snapshot_download
+        known = {
+            "granite-500m": ("ibm-granite/granite-docling-v2-500m", "5c755096c2bda47ca448794fb842f758dd959a58"),
+            "granite-2b": ("ibm-granite/granite-docling-v2-2b", "1188de9c73d1944d15bbd03ea8691fffe9d1ac09"),
+            "svg": ("baidu/Unlimited-SVG", "b639846504cd82058351bd2db65da17c4a848b6c"),
+        }
+        wanted = [m.strip() for m in os.environ["FETCH_MODELS"].split(",") if m.strip()]
+        unknown = [m for m in wanted if m not in known]
+        if unknown:
+            raise SystemExit("unknown model(s) %s; choose from %s" % (unknown, sorted(known)))
+        for name in wanted:
+            repo, rev = known[name]
+            print("downloading", repo, rev, flush=True)
+            snapshot_download(repo_id=repo, revision=rev)
+        subprocess.run(["chmod", "-R", "a+rX", "/models"], check=True)
+        print("done", flush=True)
+    environment:
+      FETCH_MODELS: ${FETCH_MODELS:-granite-500m,svg}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    volumes:
+      - models:/models
+    networks: [egress]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+networks:
+  # Internal: docmirror, docling and the model services reach nothing outside the machine.
+  backend:
+    internal: true
+  # fetch-models only.
+  egress: {}
+
+volumes:
+  models:
