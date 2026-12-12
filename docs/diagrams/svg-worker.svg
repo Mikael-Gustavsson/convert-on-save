@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 900" width="980" height="900" role="img" aria-labelledby="title desc">
-  <title id="title">svg-worker – Unlimited-SVG i vLLM</title>
-  <desc id="desc">Bygget av svg-worker-avbilden med processor-patchen, den körande tjänsten med endpoints och flaggor, och bildflödet i docmirror: tröskel, klassificering, deduplicering, förbehandling, anrop, validering, omförsök och reserv till originalraster.</desc>
+  <title id="title">svg-worker – Unlimited-SVG in vLLM</title>
+  <desc id="desc">The build of the svg-worker image with the processor patch, the running service with endpoints and flags, and the image flow in docmirror: threshold, classification, deduplication, preprocessing, call, validation, retry and fallback to the original raster.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -31,40 +31,40 @@
   </style>
   <rect x="0" y="0" width="980" height="900" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">svg-worker – Unlimited-SVG i vLLM</text>
-  <text x="24" y="62" class="st">Egen avbild från docker/svg-worker.Dockerfile; prompt, validering och reserv sköts av docmirror</text>
+  <text x="24" y="38" class="t">svg-worker – Unlimited-SVG in vLLM</text>
+  <text x="24" y="62" class="st">Own image from docker/svg-worker.Dockerfile; prompt, validation and fallback are handled by docmirror</text>
 
-  <!-- Bygge -->
+  <!-- Build -->
   <rect x="16" y="86" width="454" height="300" rx="12" class="bld"/>
-  <text x="30" y="108" class="hb">Byggtid: docker/svg-worker.Dockerfile</text>
+  <text x="30" y="108" class="hb">Build time: docker/svg-worker.Dockerfile</text>
   <rect x="30" y="120" width="426" height="118" rx="8" class="ext"/>
-  <text x="42" y="140" class="hb">steg patch</text>
+  <text x="42" y="140" class="hb">stage patch</text>
   <text x="42" y="158" class="s">FROM vllm/vllm-openai:v0.33.0@sha256:d825baf9…</text>
-  <text x="42" y="176" class="s">patch_deepseek_ocr.py ändrar deepseek_ocr.py:</text>
+  <text x="42" y="176" class="s">patch_deepseek_ocr.py changes deepseek_ocr.py:</text>
   <text x="42" y="194" class="mc">BASE_SIZE = 2048, IMAGE_SIZE = 2048,</text>
-  <text x="42" y="211" class="mc">CROP_MODE = False (exakt en träff var)</text>
-  <text x="42" y="229" class="s">verify_patch.py: källtext, AST, import</text>
+  <text x="42" y="211" class="mc">CROP_MODE = False (one match each)</text>
+  <text x="42" y="229" class="s">verify_patch.py: source text, AST, import</text>
   <line x1="243" y1="238" x2="243" y2="256" class="ar" marker-end="url(#a)"/>
   <rect x="30" y="258" width="426" height="114" rx="8" class="own"/>
-  <text x="42" y="278" class="hb">steg runtime</text>
-  <text x="42" y="296" class="s">basavbild + den patchade filen; bytekod om;</text>
-  <text x="42" y="314" class="s">kontroll av nvidia-cudnn-cu13 9.24.0.43</text>
+  <text x="42" y="278" class="hb">stage runtime</text>
+  <text x="42" y="296" class="s">base image + patched file; bytecode rebuilt;</text>
+  <text x="42" y="314" class="s">check of nvidia-cudnn-cu13 9.24.0.43</text>
   <text x="42" y="332" class="mc">VLLM_USE_V2_MODEL_RUNNER=0, HF_HUB_OFFLINE=1</text>
   <text x="42" y="349" class="mc">TRITON_ALLOW_NON_CONSTEXPR_GLOBALS=1</text>
   <text x="42" y="366" class="mc">ENTRYPOINT svg-worker-serve (serve.sh)</text>
 
   <line x1="470" y1="236" x2="498" y2="236" class="ar" marker-end="url(#a)"/>
 
-  <!-- Körning -->
+  <!-- Runtime -->
   <rect x="500" y="86" width="464" height="300" rx="12" class="own"/>
   <rect x="910" y="76" width="40" height="20" rx="4" class="gpu"/>
   <text x="930" y="91" class="gt" text-anchor="middle">GPU</text>
   <text x="514" y="110" class="h">svg-worker</text>
   <text x="890" y="110" class="m" text-anchor="end">:8000</text>
-  <text x="514" y="130" class="s">docmirror-svg-worker:local, nätverket backend, shm 8 GB</text>
+  <text x="514" y="130" class="s">docmirror-svg-worker:local, network backend, shm 8 GB</text>
 
   <rect x="514" y="144" width="436" height="74" rx="8" class="pan"/>
-  <text x="526" y="164" class="hb">Endpoints (OpenAI-kompatibla)</text>
+  <text x="526" y="164" class="hb">Endpoints (OpenAI-compatible)</text>
   <text x="526" y="186" class="m">POST /v1/chat/completions</text>
   <text x="526" y="206" class="m">GET /v1/models</text>
   <text x="760" y="206" class="m">GET /health</text>
@@ -76,42 +76,42 @@
   <text x="526" y="304" class="mc">--trust-remote-code --max-num-seqs 1</text>
   <text x="526" y="321" class="mc">--max-model-len 32768 --limit-mm-per-prompt</text>
   <text x="526" y="338" class="mc">--no-enable-prefix-caching</text>
-  <text x="526" y="355" class="mc">--gpu-memory-utilization 0.55 (preliminärt)</text>
+  <text x="526" y="355" class="mc">--gpu-memory-utilization 0.55 (preliminary)</text>
 
   <!-- docmirror -->
   <rect x="16" y="410" width="948" height="248" rx="12" class="own"/>
-  <text x="30" y="434" class="h">docmirror: images::vector::SvgProcessor, per bild</text>
+  <text x="30" y="434" class="h">docmirror: images::vector::SvgProcessor, per image</text>
 
   <line x1="740" y1="448" x2="740" y2="388" class="ar" marker-start="url(#a)" marker-end="url(#a)"/>
   <text x="750" y="403" class="lbl">HTTP, OpenAI API</text>
 
   <rect x="30" y="448" width="140" height="80" rx="8" class="mod"/>
-  <text x="42" y="468" class="hb">1 Tröskel</text>
+  <text x="42" y="468" class="hb">1 Threshold</text>
   <text x="42" y="486" class="s">probe: format,</text>
   <text x="42" y="504" class="s">min_side_px</text>
   <rect x="186" y="448" width="140" height="80" rx="8" class="mod"/>
-  <text x="198" y="468" class="hb">2 Klassificering</text>
-  <text x="198" y="486" class="s">diagram: vidare</text>
+  <text x="198" y="468" class="hb">2 Classification</text>
+  <text x="198" y="486" class="s">diagram: continue</text>
   <text x="198" y="504" class="s">photo: raster</text>
   <rect x="342" y="448" width="140" height="80" rx="8" class="mod"/>
   <text x="354" y="468" class="hb">3 Dedup</text>
   <text x="354" y="486" class="s">image_sha256 +</text>
-  <text x="354" y="504" class="s">svg_params; träff</text>
-  <text x="354" y="520" class="s">återanvänds</text>
+  <text x="354" y="504" class="s">svg_params; a hit</text>
+  <text x="354" y="520" class="s">is reused</text>
   <rect x="498" y="448" width="156" height="80" rx="8" class="mod"/>
-  <text x="510" y="468" class="hb">4 Förbehandling</text>
-  <text x="510" y="486" class="s">EXIF, alfa mot vitt,</text>
-  <text x="510" y="504" class="s">pad 2048×2048, grå</text>
+  <text x="510" y="468" class="hb">4 Preprocessing</text>
+  <text x="510" y="486" class="s">EXIF, alpha on white,</text>
+  <text x="510" y="504" class="s">pad 2048×2048, grey</text>
   <text x="510" y="520" class="s">127, PNG base64</text>
   <rect x="670" y="448" width="140" height="80" rx="8" class="mod"/>
-  <text x="682" y="468" class="hb">5 Anrop</text>
+  <text x="682" y="468" class="hb">5 Call</text>
   <text x="682" y="486" class="m">clients::svg</text>
   <text x="682" y="504" class="s">max_concurrency 1</text>
   <rect x="826" y="448" width="124" height="80" rx="8" class="mod"/>
-  <text x="838" y="468" class="hb">6 Validering</text>
+  <text x="838" y="468" class="hb">6 Validation</text>
   <text x="838" y="486" class="s">&lt;svg&gt;…&lt;/svg&gt;,</text>
-  <text x="838" y="504" class="s">XML, rot,</text>
-  <text x="838" y="520" class="s">storlek</text>
+  <text x="838" y="504" class="s">XML, root,</text>
+  <text x="838" y="520" class="s">size</text>
   <line x1="170" y1="488" x2="184" y2="488" class="ar" marker-end="url(#a)"/>
   <line x1="326" y1="488" x2="340" y2="488" class="ar" marker-end="url(#a)"/>
   <line x1="482" y1="488" x2="496" y2="488" class="ar" marker-end="url(#a)"/>
@@ -119,23 +119,23 @@
   <line x1="810" y1="488" x2="824" y2="488" class="ar" marker-end="url(#a)"/>
 
   <path d="M860,528 V544 H250 V568" class="ar" marker-end="url(#a)"/>
-  <text x="262" y="564" class="lbl">giltig</text>
+  <text x="262" y="564" class="lbl">valid</text>
   <path d="M916,528 V568" class="ar" marker-end="url(#a)"/>
-  <text x="900" y="564" class="lbl" text-anchor="end">ogiltig</text>
+  <text x="900" y="564" class="lbl" text-anchor="end">invalid</text>
 
   <rect x="30" y="570" width="440" height="74" rx="8" class="okb"/>
   <text x="42" y="590" class="hb">OK: _assets/&lt;xx&gt;/&lt;id&gt;.svg (mode vector)</text>
-  <text x="42" y="608" class="s">&lt;metadata&gt; med asset-id och docmirror-version läggs in,</text>
-  <text x="42" y="626" class="s">aldrig källa; skrivs atomiskt</text>
+  <text x="42" y="608" class="s">&lt;metadata&gt; with asset id and docmirror version is added,</text>
+  <text x="42" y="626" class="s">never source; written atomically</text>
 
   <rect x="494" y="570" width="456" height="74" rx="8" class="bad"/>
-  <text x="506" y="590" class="hb">Underkänd: ett omförsök med temperature 0.3</text>
-  <text x="506" y="608" class="s">underkänd igen: originalrastret, status vector_failed,</text>
-  <text x="506" y="626" class="s">dokumentet partial; samma svg_params försöks inte igen</text>
+  <text x="506" y="590" class="hb">Rejected: one retry with temperature 0.3</text>
+  <text x="506" y="608" class="s">rejected again: original raster, status vector_failed,</text>
+  <text x="506" y="626" class="s">document partial; same svg_params not retried</text>
 
-  <!-- Anropet -->
+  <!-- The call -->
   <rect x="16" y="676" width="464" height="172" rx="10" class="code"/>
-  <text x="28" y="698" class="hb">Anropet (som Unlimited-SVG:s infer_vllm.py)</text>
+  <text x="28" y="698" class="hb">The call (as in Unlimited-SVG's infer_vllm.py)</text>
   <text x="28" y="720" class="mc">POST /v1/chat/completions</text>
   <text x="28" y="738" class="mc">{"model": "Unlimited-SVG",</text>
   <text x="36" y="755" class="mc">"messages": [{"role": "user", "content": [</text>
@@ -146,26 +146,26 @@
   <text x="36" y="840" class="mc">"stream": false}</text>
 
   <rect x="500" y="676" width="464" height="92" rx="10" class="pan"/>
-  <text x="512" y="698" class="hb">svg_params (en del av dedup-nyckeln)</text>
-  <text x="512" y="718" class="s">16 hextecken av SHA-256 över modell, repo, revision,</text>
-  <text x="512" y="736" class="s">temperaturer, max_tokens, max_svg_bytes, prompt och</text>
-  <text x="512" y="754" class="s">PREPROCESS_VERSION; ändras något görs SVG:n om</text>
+  <text x="512" y="698" class="hb">svg_params (part of the dedup key)</text>
+  <text x="512" y="718" class="s">16 hex chars of SHA-256 over model, repo, revision,</text>
+  <text x="512" y="736" class="s">temperatures, max_tokens, max_svg_bytes, prompt and</text>
+  <text x="512" y="754" class="s">PREPROCESS_VERSION; if any changes, the SVG is redone</text>
 
   <rect x="500" y="784" width="464" height="70" rx="10" class="vol"/>
-  <text x="512" y="806" class="h">Volym models</text>
-  <text x="512" y="826" class="s">baidu/Unlimited-SVG@b6398465…, hämtas av fetch-models;</text>
-  <text x="512" y="842" class="s">tjänsten läser den offline (HF_HUB_OFFLINE=1)</text>
+  <text x="512" y="806" class="h">Volume models</text>
+  <text x="512" y="826" class="s">baidu/Unlimited-SVG@b6398465…, fetched by fetch-models;</text>
+  <text x="512" y="842" class="s">the service reads it offline (HF_HUB_OFFLINE=1)</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="866" width="22" height="14" rx="3" class="own"/>
-  <text x="52" y="878" class="s">egen avbild / kod</text>
+  <text x="52" y="878" class="s">own image / code</text>
   <rect x="180" y="866" width="22" height="14" rx="3" class="ext"/>
-  <text x="208" y="878" class="s">tredjepartsbas</text>
+  <text x="208" y="878" class="s">third-party base</text>
   <rect x="320" y="866" width="22" height="14" rx="3" class="vol"/>
-  <text x="348" y="878" class="s">volym</text>
+  <text x="348" y="878" class="s">volume</text>
   <rect x="408" y="866" width="22" height="14" rx="3" class="bld"/>
-  <text x="436" y="878" class="s">byggtid</text>
+  <text x="436" y="878" class="s">build time</text>
   <rect x="510" y="864" width="36" height="18" rx="4" class="gpu"/>
   <text x="528" y="878" class="gt" text-anchor="middle">GPU</text>
-  <text x="554" y="878" class="s">kräver NVIDIA-GPU</text>
+  <text x="554" y="878" class="s">requires NVIDIA GPU</text>
 </svg>
