@@ -26,7 +26,7 @@
 //! är påslagen (beslut WP6): Tesseract `swe` är verifierad på svenska, medan Granite
 //! Docling V2 saknar svenska i modellkortet, och bildflödet behöver ändå bildens egna
 //! byte. Avvikelsen från specifikationen ("bilder som innehåller text via VLM") står i
-//! AGENTS.md.
+//! `docs/beslut/0058-fristaende-bilder-native-ocr.md`.
 
 use crate::model::{Block, ConvertedDocument, Location, Route};
 

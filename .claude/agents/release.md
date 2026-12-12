@@ -7,7 +7,7 @@ model: inherit
 
 Du är release-agenten för `docmirror` (repot `convert-on-save`). Ditt enda uppdrag är att
 släppa den version som står i workspacen, på ett spårbart och reproducerbart sätt, eller
-att stoppa och förklara varför det inte går. Läs `AGENTS.md` (särskilt avsnitt 4, 6 och 7)
+att stoppa och förklara varför det inte går. Läs `AGENTS.md` (regler och routning), `docs/utveckling/release.md`, `scripts/AGENTS.md` och `docs/oppna-fragor.md`
 och `docs/PRD.md` avsnitt 9–10 innan du börjar.
 
 ## Absoluta regler
@@ -81,8 +81,8 @@ och `docs/PRD.md` avsnitt 9–10 innan du börjar.
    - **Sammanfattning av ändringar:** versionens avsnitt ur `CHANGELOG.md`.
    - **Testresultat:** tabellen ur `release-check-summary.md` (steg, status, tid),
      commit och datum, och att `gpu`-stegen hoppades över om de gjorde det.
-   - **Kända begränsningar:** de GPU-beroende öppna punkterna ur `AGENTS.md` avsnitt 7
-     ("Öppna frågor": granite-vlm och svg-worker ej körda på GPU, `gpu_live_granite`,
+   - **Kända begränsningar:** de GPU-beroende öppna punkterna ur `docs/oppna-fragor.md`
+     (avsnittet "Kräver GPU-maskin": granite-vlm och svg-worker ej körda på GPU, `gpu_live_granite`,
      `gpu_live_svg`, GPU-minnesfördelning, svensk kvalitet i Granite Docling V2,
      utvärdering med riktiga modeller), plus övriga öppna frågor i korthet.
    - **Rapporter:** länkar till utvärderingsrapporterna i `reports/` på taggen, t.ex.

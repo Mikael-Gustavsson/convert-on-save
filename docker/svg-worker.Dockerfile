@@ -16,7 +16,7 @@
 #   runtime  basavbilden + den patchade filen (ett lager på några kB). Kontrollerar igen,
 #            kompilerar om bytekoden, verifierar cuDNN-katalogen och sätter miljön.
 #
-# Patchen är godkänd bara här, vid build, versionslåst och dokumenterad (AGENTS.md).
+# Patchen är godkänd bara här, vid build, versionslåst och dokumenterad (docker/docs/svg-worker.md, docs/beslut/0072-svg-worker-avbilden.md).
 # Modellvikter bakas aldrig in: de ligger i volymen `models` (HF_HOME=/models,
 # HF_HUB_OFFLINE=1) och laddas ner av tjänsten fetch-models.
 #

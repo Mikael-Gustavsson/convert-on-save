@@ -2,7 +2,7 @@
 
 Översikt över docmirrors delsystem med en bild per delsystem. Bilderna visar komponenter,
 hur de samverkar, vilka gränssnitt som exponeras och vilka modeller och externa
-komponenter som används. Detaljer och beslut står i [AGENTS.md](../AGENTS.md),
+komponenter som används. Detaljer och beslut står i [AGENTS.md](../AGENTS.md) (med länkar vidare), [beslut/](beslut/README.md),
 [specifikation.md](../specifikation.md) och de verifierade fakta i
 [steg0-docling-rs.md](steg0-docling-rs.md) och [steg0-modeller.md](steg0-modeller.md).
 
@@ -50,7 +50,7 @@ fjärrvärd eller ersättas av mockar (profilen `mock`). `compose.yaml` definier
 GPU-varianten och mockarna; en fjärrvärd kräver dessutom att nätverket släpper fram
 trafiken, eftersom `backend` är internt.
 
-Mer: [AGENTS.md avsnitt 2](../AGENTS.md#2-arkitektur),
+Mer: [drift/profiler.md](drift/profiler.md),
 [specifikation.md, Arkitektur](../specifikation.md#arkitektur).
 
 ## docmirror
@@ -92,8 +92,8 @@ fick tre valfria lägen för detta: `min_age` (settle: unga filer skjuts upp och
 sin utdata), `verify_hashes` (full avstämning) och `delete_guard` (spärr mot
 massborttagning). Underlag och mätningar: [utredning-bevakning.md](utredning-bevakning.md).
 
-Mer: [AGENTS.md avsnitt 2, Moduler](../AGENTS.md#moduler-cratesdocmirrorsrc),
-[AGENTS.md avsnitt 4](../AGENTS.md#4-kommandon-allt-i-containrar).
+Mer: [crates/docmirror/docs/moduler.md](../crates/docmirror/docs/moduler.md),
+[utveckling/bygg-och-test.md](utveckling/bygg-och-test.md).
 
 ## docling
 
@@ -149,7 +149,7 @@ Vikterna läses ur volymen `models` med `HF_HUB_OFFLINE=1`. Svenska finns inte i
 modellkortet, så fristående bilder går alltid native med Tesseract.
 
 Mer: [steg0-modeller.md avsnitt 2](steg0-modeller.md),
-[AGENTS.md avsnitt 7](../AGENTS.md#7-öppna-frågor--beslut).
+[oppna-fragor.md](oppna-fragor.md).
 
 ## svg-worker
 
@@ -210,7 +210,7 @@ rötter, plus `SSL_CERT_FILE` eller `http.extra_ca_file` för en egen CA. `backe
 internt.
 
 Mer: [steg0-cpu-runners.md](steg0-cpu-runners.md),
-[AGENTS.md, Beslut WP10](../AGENTS.md#beslut-wp10-2026-12-11),
+[beslut/ (WP10)](beslut/README.md),
 [README, Utan GPU](../README.md#utan-gpu-modellerna-på-cpu).
 
 ## Utdatakontraktet
@@ -227,7 +227,7 @@ En träff spåras så här: sök med `rg`, ta närmaste `docmirror:loc`-markör 
 träffraden som läge och `source_url` ur frontmatter som källa. Formatet är ett publikt
 gränssnitt och ändras bara med höjt `schema`.
 
-Mer: [AGENTS.md avsnitt 3](../AGENTS.md#3-utdatakontrakt-invarianter-som-aldrig-får-brytas),
+Mer: [kontrakt/utdata.md](kontrakt/utdata.md),
 [specifikation.md, Spårbarhet](../specifikation.md#spårbarhet-till-originalet).
 
 ## Bygge, test och release
@@ -247,7 +247,7 @@ bygge, integrationstester, end-to-end i `cpu` och `mock`, valfritt svg-worker oc
 Release-agenten ([`.claude/agents/release.md`](../.claude/agents/release.md)) kör
 skriptet och skapar tagg och GitHub-release bara om allt är grönt.
 
-Mer: [AGENTS.md avsnitt 4](../AGENTS.md#4-kommandon-allt-i-containrar),
+Mer: [utveckling/bygg-och-test.md](utveckling/bygg-och-test.md),
 [specifikation.md, Bygge](../specifikation.md#bygge-och-utvecklingsmiljö).
 
 ## Compose-profiler

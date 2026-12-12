@@ -1,7 +1,7 @@
 //! Rendering av ett [`ConvertedDocument`] till Markdown och atomisk skrivning till `DST`
 //! (FR-02, FR-03, FR-04).
 //!
-//! Filens uppbyggnad (publikt gränssnitt, se `AGENTS.md` avsnitt 3):
+//! Filens uppbyggnad (publikt gränssnitt, se `docs/kontrakt/utdata.md`):
 //!
 //! 1. YAML-frontmatter mellan `---`-rader. Skrivs för hand (inget YAML-bibliotek): alla
 //!    strängar som YAML-strängar med dubbla citattecken och escape (`\"`, `\\`, `\n`,

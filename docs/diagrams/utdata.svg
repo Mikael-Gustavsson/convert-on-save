@@ -27,7 +27,7 @@
   <rect x="0" y="0" width="980" height="800" fill="#ffffff"/>
 
   <text x="24" y="38" class="t">Utdatakontraktet i DST</text>
-  <text x="24" y="62" class="st">Publikt gränssnitt mot sökskillen; ändras bara med höjt schema i _index.jsonl (AGENTS.md avsnitt 3)</text>
+  <text x="24" y="62" class="st">Publikt gränssnitt mot sökskillen; ändras bara med höjt schema i _index.jsonl (docs/kontrakt/utdata.md)</text>
 
   <!-- Trädet -->
   <rect x="16" y="86" width="310" height="330" rx="10" class="vol"/>

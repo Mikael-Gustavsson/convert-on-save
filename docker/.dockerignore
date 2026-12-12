@@ -1,0 +1,4 @@
+# Byggkontext för granite-cpu, svg-cpu, svg-worker och fixtures (kontext docker/).
+# Dokumentationen (AGENTS.md, docs/) behövs inte i någon avbild.
+**/*.md
+docs

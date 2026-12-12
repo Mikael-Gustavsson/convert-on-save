@@ -4,7 +4,7 @@
 //! För varje fråga söks **alla** `.md` i `DST` (utom `_assets/`) igenom rad för rad, som
 //! `rg -i -F` gör: en träff är en rad där alla sökord står (bokstavligt, skiftlägesokänsligt).
 //! Träffen löses upp till källa och läge med samma regler som sökskillen ska använda
-//! (`AGENTS.md` avsnitt 3):
+//! (`docs/kontrakt/utdata.md`):
 //!
 //! - källan är `source_path` (och `source_url`) i filens frontmatter;
 //! - läget är den närmaste `<!-- docmirror:loc … -->`-markören ovanför raden (ingen

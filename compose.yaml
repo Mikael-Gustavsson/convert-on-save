@@ -25,7 +25,7 @@
 # granite-cpu, granite-cpu-vllm, docling (DOCLING_RS_VLM_MODEL, fin väg bara för 500m)
 # och docmirror (--model).
 #
-# Exempel (se AGENTS.md):
+# Exempel (se docs/drift/kommandon.md):
 #   docker compose --profile gpu run --rm docmirror convert /src /dst
 #   docker compose --profile cpu run --rm docmirror-cpu convert /src /dst
 #   docker compose --profile cpu-vlm run --rm docmirror-cpu-vlm convert /src /dst

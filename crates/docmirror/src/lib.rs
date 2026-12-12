@@ -2,7 +2,7 @@
 //! källfil, central `_assets/`-katalog och `_index.jsonl`.
 //!
 //! Biblioteket innehåller all logik; binären (`main.rs`) är bara ett tunt skal kring
-//! [`cli::run`]. Se `AGENTS.md` för arkitektur och utdatakontrakt.
+//! [`cli::run`]. Se `crates/docmirror/AGENTS.md` och `docs/kontrakt/utdata.md`.
 
 pub mod cli;
 pub mod clients;

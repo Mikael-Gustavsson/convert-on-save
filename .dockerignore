@@ -15,7 +15,10 @@ state
 dst
 # Utvärderingsrapporter (WP8) behövs inte i bygget.
 reports
-*.md
+# All dokumentation (AGENTS.md och docs/ i delsystemen) hålls utanför bygget.
+**/*.md
+crates/*/docs
 # Testkorpusen innehåller .md-källfiler som testerna behöver.
 !tests/fixtures/**/*.md
+tests/fixtures/AGENTS.md
 tests/fixtures/probe-inputs/*.py

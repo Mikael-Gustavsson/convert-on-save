@@ -2,7 +2,7 @@
 # (/licenses/THIRD-PARTY-LICENSES.txt). Genereras i steget `licenses` i
 # docker/docmirror.Dockerfile med mallen about.hbs. Bygget fallerar om en crate har en
 # licens som inte står i listan nedan: lägg då till den här efter granskning (och notera
-# beslutet i AGENTS.md), byt inte bort kontrollen.
+# ett beslut i docs/beslut/, se docs/beslut/0089-licenstexter-cargo-about.md), byt inte bort kontrollen.
 
 # Tillåtna licenser (SPDX), i ungefärlig fallande användning.
 accepted = [

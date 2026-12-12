@@ -566,7 +566,7 @@ mod tests {
     }
 
     /// Kollisioner med riktiga filer på disk. Filnamn som bara skiljer i NFC/NFD eller
-    /// skiftläge skapas här i testet (kan inte checkas in, se AGENTS.md).
+    /// skiftläge skapas här i testet (kan inte checkas in, se docs/utveckling/kodkonventioner.md).
     #[test]
     fn fr19_collisions_from_real_files() {
         let dir = tempfile::tempdir().unwrap();

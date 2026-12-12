@@ -2,7 +2,7 @@
 //! `rename`), städning av kvarlämnade temporärfiler och SHA-256 av filer.
 //!
 //! Temporärfiler heter `.docmirror-tmp-<16 hex>` och skapas alltid i målfilens katalog,
-//! eftersom `rename` bara är atomisk inom samma filsystem (invariant 13 i `AGENTS.md`).
+//! eftersom `rename` bara är atomisk inom samma filsystem (invariant 13 i `docs/kontrakt/utdata.md`).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};

@@ -10,7 +10,7 @@
 //!   entiteter och teckenreferenser godtas, som i `xml.etree.ElementTree`), exakt ett
 //!   rotelement och att det heter `svg` (lokalt namn).
 //! - [`insert_metadata`] lägger `<metadata>` med asset-id och `docmirror`-version
-//!   direkt efter rotens starttagg (AGENTS.md invariant 14). Källan skrivs aldrig in.
+//!   direkt efter rotens starttagg (invariant 14 i docs/kontrakt/utdata.md). Källan skrivs aldrig in.
 
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};

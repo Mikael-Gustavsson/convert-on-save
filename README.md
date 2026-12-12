@@ -302,7 +302,7 @@ som misslyckad (slutkod 2) och försöks igen nästa körning.
 
 ![Utdatakontraktet: DST-trädet, en .md, _index.jsonl och vägen från träff till original](docs/diagrams/utdata.svg)
 
-Kontraktet (fullständigt i [AGENTS.md avsnitt 3](AGENTS.md#3-utdatakontrakt-invarianter-som-aldrig-får-brytas))
+Kontraktet (fullständigt i [docs/kontrakt/utdata.md](docs/kontrakt/utdata.md))
 är ett publikt gränssnitt mot sökskillen och ändras bara med höjt `schema` i `_index.jsonl`.
 Lägesmarkörerna är `page=` (PDF, TIFF), `slide=` (PPTX) och `sheet=` (XLSX); läget för en
 träff på rad *n* är **närmaste markör ovanför**. Filer som inte kan konverteras får ändå
@@ -408,7 +408,7 @@ docker compose --profile mock run --rm itest-mock    # VLM/SVG-vägen mot mockar
 docker build -f docker/docmirror.Dockerfile --target runtime -t docmirror:dev .
 ```
 
-Kodkonventioner, moduler och beslut: [AGENTS.md](AGENTS.md). Testkorpusen:
+Kodkonventioner, moduler och beslut: [AGENTS.md](AGENTS.md) (routning till [docs/utveckling/kodkonventioner.md](docs/utveckling/kodkonventioner.md), [crates/docmirror/docs/moduler.md](crates/docmirror/docs/moduler.md) och [docs/beslut/](docs/beslut/README.md)). Testkorpusen:
 [tests/fixtures/README.md](tests/fixtures/README.md). Byggstegen och kontrollkedjan
 (pre-commit, CI, release-check, release-agenten) i bild:
 [docs/arkitektur.md](docs/arkitektur.md#bygge-test-och-release).
@@ -446,7 +446,7 @@ en GitHub-release, och släpper aldrig om något är rött. Ändringar: [CHANGEL
 - **Bildklassificeringen** (diagram/foto) är kalibrerad på syntetiska bilder.
 - Ingen realtidsuppdatering (inotify); körningen är ett batchjobb.
 
-Hela listan: [AGENTS.md avsnitt 7](AGENTS.md#7-öppna-frågor--beslut).
+Hela listan: [docs/oppna-fragor.md](docs/oppna-fragor.md).
 
 ## Behörigheter
 

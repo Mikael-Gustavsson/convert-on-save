@@ -7,7 +7,7 @@
 # (vLLM 0.33.0) är oförändrad.
 #
 # Modellkoden hårdkodar .cuda(); svg_server.py gör .cuda() till identitet i processen.
-# Inget paket patchas (AGENTS.md: paket patchas bara i svg-worker-avbildens build).
+# Inget paket patchas (docker/AGENTS.md: paket patchas bara i svg-worker-avbildens build).
 #
 # Steg: deps (låsta hjul i /opt/venv), test (pytest, --target test), runtime
 # (python:3.12-slim + /opt/venv + serverkoden, USER 65532:65532).

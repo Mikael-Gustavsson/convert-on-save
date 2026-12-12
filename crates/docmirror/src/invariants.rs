@@ -1,4 +1,4 @@
-//! Kontroll av `DST`-invarianterna (`AGENTS.md` avsnitt 3, NFR-03). Används av testerna
+//! Kontroll av `DST`-invarianterna (`docs/kontrakt/utdata.md`, NFR-03). Används av testerna
 //! och av release-kontrollen.
 //!
 //! [`check`] går igenom `DST` utan att följa symlänkar och kontrollerar:
