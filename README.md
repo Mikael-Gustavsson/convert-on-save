@@ -11,7 +11,7 @@ Text in PDFs, Office files, scanned pages, images, tables and diagrams becomes p
 searchable text, and every hit can be traced back to the original file and usually to
 the page, slide or sheet.
 
-> **Status:** PoC, version 0.1.1. Verified on CPU and against mocks. The GPU variant
+> **Status:** PoC, version 0.1.2. Verified on CPU and against mocks. The GPU variant
 > (vLLM) has not yet been run on a GPU by the project; [GPU users](docs/drift/gpu.md) can
 > validate their own setup. See [Known limitations](#known-limitations).
 

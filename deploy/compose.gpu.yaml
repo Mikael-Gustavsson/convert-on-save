@@ -39,7 +39,7 @@ services:
   # The mirroring: `docmirror watch /src /dst` as a long-lived service. FROM scratch, static
   # binary, default configuration built in (/config/config.toml).
   docmirror:
-    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.1}
+    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.2}
     command: ["watch", "/src", "/dst"]
     restart: unless-stopped
     # Linux: set DOCMIRROR_UID/DOCMIRROR_GID to your own user (id -u, id -g), so that
@@ -203,10 +203,10 @@ services:
   svg-gpu:
     <<: *gpu
     build:
-      context: https://github.com/Mikael-Gustavsson/convert-on-save.git#v0.1.1:docker
+      context: https://github.com/Mikael-Gustavsson/convert-on-save.git#v0.1.2:docker
       dockerfile: svg-worker.Dockerfile
       target: runtime
-    image: ${SVG_GPU_IMAGE:-docmirror-svg-gpu:0.1.1}
+    image: ${SVG_GPU_IMAGE:-docmirror-svg-gpu:0.1.2}
     profiles: [svg]
     environment:
       CUDA_VISIBLE_DEVICES: ${SVG_CUDA_VISIBLE_DEVICES:-0}

@@ -28,7 +28,7 @@ services:
   # The mirroring: `docmirror watch /src /dst` as a long-lived service. FROM scratch, static
   # binary, default configuration built in (/config/config.toml).
   docmirror:
-    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.1}
+    image: ${DOCMIRROR_IMAGE:-ghcr.io/mikael-gustavsson/docmirror:0.1.2}
     command: ["watch", "/src", "/dst"]
     restart: unless-stopped
     # Linux: set DOCMIRROR_UID/DOCMIRROR_GID to your own user (id -u, id -g), so that
@@ -120,7 +120,7 @@ services:
   # Granite Docling V2 on CPU (profile vlm): scanned pages. 500M: 15–130 s per page,
   # under 1 GiB RAM. 2B: GRANITE_MODEL=2b, GRANITE_CPU_MEM_LIMIT=8g, DOCLING_VLM_TIMEOUT=1200.
   granite-cpu:
-    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
+    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.2}
     profiles: [vlm]
     read_only: true
     tmpfs: [/tmp]
@@ -147,7 +147,7 @@ services:
   # Unlimited-SVG on CPU (profile svg): diagrams as SVG. Slow (minutes to over an hour
   # per diagram) and memory-hungry (about 13 GiB while loading).
   svg-cpu:
-    image: ${SVG_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-svg-cpu:0.1.1}
+    image: ${SVG_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-svg-cpu:0.1.2}
     profiles: [svg]
     read_only: true
     tmpfs: [/tmp]
@@ -175,7 +175,7 @@ services:
   # the only service with outbound traffic). FETCH_MODELS: granite-500m, granite-2b, svg
   # (comma-separated). Uses the granite-cpu image, which already has huggingface_hub.
   fetch-models:
-    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.1}
+    image: ${GRANITE_CPU_IMAGE:-ghcr.io/mikael-gustavsson/docmirror-granite-cpu:0.1.2}
     profiles: [fetch-models]
     # root: a new volume is owned by root. The files are made readable for the model services (65532).
     user: "0:0"

@@ -8,6 +8,11 @@ versioned separately with `schema` in the `_meta` record.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-12
+
+GPU as a standard way to run, an example skill for searching the mirror, and the user
+documentation in English. The program is unchanged since 0.1.1.
+
 ### Added
 
 - **GPU as a standard way to run** (decision 0123): `deploy/compose.gpu.yaml` and
@@ -208,6 +213,7 @@ on GPU, on CPU or on a remote machine. Verified on CPU and against mocks; the GP
 - vLLM's sleep mode (`MODEL_GATE=vllm-sleep`, WP11.2) is only verified against mocks;
   `gpu_live_sleep` is open. The default is `MODEL_GATE=none`.
 
-[Unreleased]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Mikael-Gustavsson/convert-on-save/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Mikael-Gustavsson/convert-on-save/releases/tag/v0.1.0
