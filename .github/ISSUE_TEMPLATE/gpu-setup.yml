@@ -1,0 +1,70 @@
+name: GPU setup report
+description: Tell us how docmirror runs on your NVIDIA GPU, whether it works or not.
+title: "GPU setup: <GPU model>, <works / problem>"
+labels: ["gpu"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! The GPU stack is new, so every report helps, including "it works".
+        The checks are described in [docs/drift/gpu.md](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/drift/gpu.md#validate-your-setup).
+        Do not paste content from your own documents; the demo corpus is fine to share.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - All five checks pass
+        - Runs, but some checks fail
+        - Does not start
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: docmirror version
+      placeholder: "0.1.2 (from the release, or a commit if you cloned)"
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: GPU, driver and system
+      description: Paste the output of `nvidia-smi`, and name your OS and Docker version (`docker version --format '{{.Server.Version}}'`).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Settings
+      description: The lines in `.env` you changed (COMPOSE_PROFILES, GRANITE_MODEL, *_GPU_MEMORY_UTILIZATION, MODEL_GATE …). Remove paths you do not want to share.
+      render: sh
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Validation checks
+      description: Tick the checks from docs/drift/gpu.md that passed.
+      options:
+        - label: "1. All services healthy, right models loaded"
+        - label: "2. Full conversion without failed files"
+        - label: "3. Scanned pages: route vlm, two page markers, text found"
+        - label: "4. Diagram as SVG with searchable text"
+        - label: "5. check passes, second run converts 0"
+  - type: textarea
+    id: summary
+    attributes:
+      label: Conversion summary and times
+      description: The summary printed by `docker compose run --rm docmirror convert /src /dst --force`, and how long it took. If you know them, time per scanned page and per diagram.
+      render: text
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong (if anything)
+      description: The error, which step, and what you tried.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach `logs.txt` from `docker compose logs --no-color > logs.txt`, or paste the relevant part.
+      render: text
