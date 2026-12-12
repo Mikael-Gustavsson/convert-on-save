@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 790" width="980" height="790" role="img" aria-labelledby="title desc">
-  <title id="title">docling – dokumentkonvertering</title>
-  <desc id="desc">docling-rs-serve med sina endpoints, de två pipelinerna standard och vlm, modellerna i avbilden, anropet från docmirror, VLM-anropet till granite-vlm och alternativet docling-py.</desc>
+  <title id="title">docling – document conversion</title>
+  <desc id="desc">docling-rs-serve with its endpoints, the two pipelines standard and vlm, the models in the image, the call from docmirror, the VLM call to granite-vlm and the alternative docling-py.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -28,8 +28,8 @@
   </style>
   <rect x="0" y="0" width="980" height="790" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">docling – dokumentkonvertering</text>
-  <text x="24" y="62" class="st">ghcr.io/docling-project/docling-rs-serve:2.100.1 (låst digest), tredjepartsavbild som den är</text>
+  <text x="24" y="38" class="t">docling – document conversion</text>
+  <text x="24" y="62" class="st">ghcr.io/docling-project/docling-rs-serve:2.100.1 (pinned digest), third-party image as is</text>
 
   <!-- docmirror -->
   <rect x="16" y="96" width="248" height="464" rx="10" class="own"/>
@@ -45,15 +45,15 @@
   <text x="28" y="290" class="m">ocr_engine=tesseract</text>
   <text x="28" y="308" class="m">ocr_lang=swe</text>
   <text x="28" y="326" class="m">document_timeout</text>
-  <text x="28" y="350" class="hb">VLM-väg dessutom</text>
+  <text x="28" y="350" class="hb">VLM path also</text>
   <text x="28" y="368" class="m">pipeline=vlm</text>
   <text x="28" y="386" class="m">vlm_model=&lt;repo-id&gt;</text>
-  <text x="28" y="410" class="hb">Modellkontroll</text>
+  <text x="28" y="410" class="hb">Model check</text>
   <text x="28" y="428" class="s">GET granite-vlm /v1/models</text>
-  <text x="28" y="446" class="s">före första VLM-anropet</text>
-  <text x="28" y="470" class="hb">Routning</text>
-  <text x="28" y="488" class="s">router väljer native; skannat</text>
-  <text x="28" y="506" class="s">och svår layout går vlm</text>
+  <text x="28" y="446" class="s">before the first VLM call</text>
+  <text x="28" y="470" class="hb">Routing</text>
+  <text x="28" y="488" class="s">router picks native; scanned</text>
+  <text x="28" y="506" class="s">and hard layouts go vlm</text>
 
   <line x1="264" y1="160" x2="314" y2="160" class="ar" marker-end="url(#a)"/>
   <text x="290" y="152" class="lbl" text-anchor="middle">HTTP</text>
@@ -67,39 +67,39 @@
   <text x="330" y="140" class="s">docling-rs-serve 2.100.1, CPU, USER 10001, read_only</text>
 
   <rect x="330" y="154" width="372" height="110" rx="8" class="pan"/>
-  <text x="342" y="174" class="hb">Exponerade endpoints (nätverket backend)</text>
+  <text x="342" y="174" class="hb">Exposed endpoints (network backend)</text>
   <text x="342" y="194" class="m">POST /v1/convert</text>
-  <text x="512" y="194" class="s">egen route, rå JSON</text>
+  <text x="512" y="194" class="s">own route, raw JSON</text>
   <text x="342" y="214" class="m">POST /v1/convert/file</text>
-  <text x="512" y="214" class="s">docling-serve-kompatibel</text>
+  <text x="512" y="214" class="s">docling-serve compatible</text>
   <text x="342" y="234" class="m">GET /ready</text>
-  <text x="512" y="234" class="s">503 tills uppvärmd</text>
+  <text x="512" y="234" class="s">503 until warmed up</text>
   <text x="342" y="254" class="m">GET /health</text>
   <text x="512" y="254" class="s">liveness</text>
 
   <rect x="330" y="280" width="218" height="184" rx="8" class="mod"/>
   <text x="342" y="300" class="hb">standard (native)</text>
-  <text x="342" y="318" class="s">PDF, Office, HTML, bilder</text>
-  <text x="342" y="340" class="hb">Modeller i avbilden</text>
+  <text x="342" y="318" class="s">PDF, Office, HTML, images</text>
+  <text x="342" y="340" class="hb">Models in the image</text>
   <text x="342" y="358" class="s">layout: heron (RT-DETR)</text>
-  <text x="342" y="376" class="s">tabeller: TableFormer</text>
+  <text x="342" y="376" class="s">tables: TableFormer</text>
   <text x="342" y="394" class="s">OCR: Tesseract 5.5.3, swe</text>
-  <text x="342" y="412" class="s">(PP-OCR bara en/ch)</text>
+  <text x="342" y="412" class="s">(PP-OCR only en/ch)</text>
   <text x="342" y="430" class="s">DocumentFigureClassifier</text>
-  <text x="342" y="448" class="s">v2.5, 26 klasser</text>
+  <text x="342" y="448" class="s">v2.5, 26 classes</text>
 
   <rect x="562" y="280" width="140" height="184" rx="8" class="mod"/>
   <text x="574" y="300" class="hb">vlm</text>
   <text x="574" y="318" class="m">pipeline=vlm</text>
-  <text x="574" y="340" class="s">sida → PNG</text>
-  <text x="574" y="358" class="s">pdfium, skala 2</text>
+  <text x="574" y="340" class="s">page → PNG</text>
+  <text x="574" y="358" class="s">pdfium, scale 2</text>
   <text x="574" y="376" class="s">prompt &lt;doclang&gt;</text>
-  <text x="574" y="394" class="s">svar: DocLang</text>
+  <text x="574" y="394" class="s">reply: DocLang</text>
   <text x="574" y="412" class="s">→ DoclingDocument</text>
 
   <rect x="330" y="478" width="372" height="68" rx="8" class="pan"/>
-  <text x="342" y="498" class="hb">Svar: DoclingDocument-JSON</text>
-  <text x="342" y="516" class="s">texts, tables, pictures (data-URI), prov med sida</text>
+  <text x="342" y="498" class="hb">Reply: DoclingDocument JSON</text>
+  <text x="342" y="516" class="s">texts, tables, pictures (data URI), prov with page</text>
   <text x="342" y="534" class="s">X-Docling-Status: partial_success → partial</text>
 
   <!-- granite-vlm -->
@@ -112,52 +112,52 @@
   <text x="772" y="324" class="s">OpenAI API, vLLM v0.35.0</text>
   <text x="772" y="346" class="m">POST /v1/chat/</text>
   <text x="772" y="362" class="m">completions</text>
-  <text x="772" y="384" class="s">en sida per anrop,</text>
-  <text x="772" y="402" class="s">temperature 0, stopp</text>
-  <text x="772" y="420" class="s">vid &lt;/doclang&gt;</text>
-  <text x="772" y="446" class="s">se granite-vlm.svg</text>
+  <text x="772" y="384" class="s">one page per call,</text>
+  <text x="772" y="402" class="s">temperature 0, stop</text>
+  <text x="772" y="420" class="s">at &lt;/doclang&gt;</text>
+  <text x="772" y="446" class="s">see granite-vlm.svg</text>
 
-  <!-- Miljö -->
+  <!-- Environment -->
   <rect x="760" y="96" width="204" height="168" rx="10" class="pan"/>
-  <text x="772" y="116" class="hb">Miljö i compose.yaml</text>
+  <text x="772" y="116" class="hb">Env in compose.yaml</text>
   <text x="772" y="136" class="m">DOCLING_RS_*</text>
   <text x="772" y="154" class="s">OCR_ENGINE=tesseract</text>
   <text x="772" y="172" class="s">OCR_LANG=swe</text>
   <text x="772" y="190" class="s">VLM_ENDPOINT → granite</text>
   <text x="772" y="208" class="s">VLM_MODEL: 500m | 2b</text>
   <text x="772" y="226" class="s">EXTRA_BODY: fine_route</text>
-  <text x="772" y="244" class="s">(bara 500m), TIMEOUT 600</text>
+  <text x="772" y="244" class="s">(500m only), TIMEOUT 600</text>
 
   <!-- docling-py -->
   <path d="M140,560 V655 H314" class="ar" marker-end="url(#a)"/>
   <text x="160" y="647" class="lbl">backend = py</text>
   <rect x="316" y="590" width="400" height="130" rx="10" class="ext" stroke-dasharray="6 4"/>
   <text x="330" y="612" class="h">docling-py</text>
-  <text x="440" y="612" class="s">alternativ, profilen docling-py</text>
+  <text x="440" y="612" class="s">alternative, profile docling-py</text>
   <text x="330" y="632" class="s">quay.io/docling-project/docling-serve-cpu:v1.41.0</text>
-  <text x="330" y="652" class="s">nätverksalias docling, :5001, GET /health</text>
+  <text x="330" y="652" class="s">network alias docling, :5001, GET /health</text>
   <text x="330" y="674" class="m">POST /v1/convert/file</text>
   <text x="330" y="692" class="s">files, to_formats=json, image_export_mode=embedded,</text>
   <text x="330" y="710" class="s">do_ocr, ocr_engine, ocr_lang=swe; VLM via preset</text>
 
   <rect x="760" y="590" width="204" height="130" rx="10" class="pan"/>
-  <text x="772" y="612" class="hb">Fel och status</text>
+  <text x="772" y="612" class="hb">Errors and status</text>
   <text x="772" y="632" class="s">415/422 → unsupported</text>
-  <text x="772" y="652" class="s">övriga 4xx/5xx → failed</text>
-  <text x="772" y="672" class="s">429, 5xx → omförsök</text>
+  <text x="772" y="652" class="s">other 4xx/5xx → failed</text>
+  <text x="772" y="672" class="s">429, 5xx → retry</text>
   <text x="772" y="692" class="s">partial_success → partial</text>
-  <text x="772" y="712" class="s">(gäller båda backendarna)</text>
+  <text x="772" y="712" class="s">(applies to both backends)</text>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="752" width="22" height="14" rx="3" class="own"/>
-  <text x="52" y="764" class="s">egen avbild</text>
+  <text x="52" y="764" class="s">own image</text>
   <rect x="146" y="752" width="22" height="14" rx="3" class="ext"/>
-  <text x="174" y="764" class="s">tredjepartsavbild</text>
+  <text x="174" y="764" class="s">third-party image</text>
   <rect x="306" y="752" width="22" height="14" rx="3" class="mod"/>
-  <text x="334" y="764" class="s">pipeline i docling</text>
+  <text x="334" y="764" class="s">pipeline in docling</text>
   <rect x="470" y="752" width="22" height="14" rx="3" class="pan"/>
-  <text x="498" y="764" class="s">gränssnitt, inställning</text>
+  <text x="498" y="764" class="s">interface, setting</text>
   <rect x="664" y="750" width="36" height="18" rx="4" class="gpu"/>
   <text x="682" y="764" class="gt" text-anchor="middle">GPU</text>
-  <text x="708" y="764" class="s">kräver NVIDIA-GPU</text>
+  <text x="708" y="764" class="s">requires NVIDIA GPU</text>
 </svg>
