@@ -8,6 +8,19 @@ versioned separately with `schema` in the `_meta` record.
 
 ## [Unreleased]
 
+### Added
+
+- **GPU as a standard way to run** (decision 0123): `deploy/compose.gpu.yaml` and
+  `deploy/env.gpu.example`, a standalone stack for users with an NVIDIA GPU, without a
+  clone. Granite Docling V2 (`granite-gpu`, vLLM v0.35.0) and Unlimited-SVG (`svg-gpu`,
+  vLLM v0.33.0 with the processor patch, built on the user's machine from the release tag
+  through a git build context) in the profiles `vlm` and `svg`. Release files
+  `compose.gpu.yaml`, `env.gpu.example` and `GPU.md`.
+- `docs/drift/gpu.md`: requirements, setup and five checks that validate a GPU setup on
+  the demo corpus, and the issue template "GPU setup report".
+- `scripts/release-check.sh` step k and the release workflow check the version
+  references and `config` of `compose.gpu.yaml` for all modes.
+
 ### Changed
 
 - **Documentation in English** (decision 0122): `README.md`, this changelog,

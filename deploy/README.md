@@ -102,6 +102,14 @@ docker compose --profile fetch-models run --rm fetch-models
 docker compose up -d
 ```
 
+## Running on an NVIDIA GPU
+
+With an NVIDIA GPU, both models run on it and take seconds instead of minutes. Download
+`compose.gpu.yaml` (save it as `compose.yaml`) and `env.gpu.example` (as `.env`) from the
+release instead, and follow
+[running on a GPU](https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/drift/gpu.md)
+(`GPU.md` in the release), which also shows how to validate the setup.
+
 ## Everyday commands
 
 ```sh

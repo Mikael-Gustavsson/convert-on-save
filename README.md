@@ -12,7 +12,8 @@ searchable text, and every hit can be traced back to the original file and usual
 the page, slide or sheet.
 
 > **Status:** PoC, version 0.1.1. Verified on CPU and against mocks. The GPU variant
-> (vLLM) is defined but has not been run on a GPU; see [Known limitations](#known-limitations).
+> (vLLM) has not yet been run on a GPU by the project; [GPU users](docs/drift/gpu.md) can
+> validate their own setup. See [Known limitations](#known-limitations).
 
 ## Getting started
 
@@ -36,7 +37,8 @@ rg -n -i 'styrgrupp' dst --glob '*.md'                # search ("steering group"
 ```
 
 Windows (PowerShell), your own documents, optional models and troubleshooting:
-**[QUICKSTART](deploy/README.md)**.
+**[QUICKSTART](deploy/README.md)**. Have an NVIDIA GPU? Use `compose.gpu.yaml` instead:
+**[running on a GPU](docs/drift/gpu.md)**.
 
 The images are on ghcr.io (`linux/amd64`):
 [`docmirror`](https://github.com/Mikael-Gustavsson/convert-on-save/pkgs/container/docmirror)
@@ -67,7 +69,7 @@ Document conversion is done by
 | Default | Text, tables, OCR in images and scans | No model |
 | `vlm` | Scanned pages with layout (Granite 500M) | about 1 GiB RAM, 15–130 s per page |
 | `svg` | Diagrams as SVG with text (Unlimited-SVG) | at least 16 GiB RAM, minutes per diagram |
-| GPU | Both, fast (vLLM) | NVIDIA GPU, a clone of the repository ([profiles](docs/drift/profiler.md)) |
+| GPU | Both, seconds per page or diagram (vLLM) | NVIDIA GPU, about 24 GB for both models ([`compose.gpu.yaml`](docs/drift/gpu.md)) |
 
 More: [docs/arkitektur.md](docs/arkitektur.md) (one diagram per subsystem).
 
@@ -128,8 +130,10 @@ mounted read-only and is never written to.
 
 ## Known limitations
 
-- **Not yet run on an NVIDIA GPU.** The GPU services (`granite-vlm`, `svg-worker`) are
-  defined and built but only verified against mocks. On CPU both models have been run.
+- **Not yet run on an NVIDIA GPU by the project.** The GPU stack (`compose.gpu.yaml`) is
+  verified against mocks, and both models have been run on CPU. The GPU memory figures
+  are estimates. [Validate your setup](docs/drift/gpu.md#validate-your-setup) and
+  [report the result](docs/drift/gpu.md#report-the-result).
 - **Swedish in Granite Docling V2** is not covered by the model card. 500M read the test
   corpus's scanned contract verbatim, but nothing more has been tested. Standalone
   images therefore always go through OCR with Tesseract `swe`.
@@ -148,6 +152,7 @@ The full list: [docs/oppna-fragor.md](docs/oppna-fragor.md). Changes:
 | About | Read |
 |---|---|
 | Getting started, your own documents, models, troubleshooting | [deploy/README.md](deploy/README.md) |
+| Running on an NVIDIA GPU, validating the setup | [docs/drift/gpu.md](docs/drift/gpu.md) |
 | Watching, one-off runs, state, signals | [docs/drift/bevakning.md](docs/drift/bevakning.md) |
 | Settings and environment variables | [docs/drift/konfiguration.md](docs/drift/konfiguration.md), [config.toml](config.toml) |
 | All compose profiles (GPU, CPU, remote, mock), measured times | [docs/drift/profiler.md](docs/drift/profiler.md), [docs/drift/kommandon.md](docs/drift/kommandon.md) |
