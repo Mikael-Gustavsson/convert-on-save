@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 900" width="980" height="900" role="img" aria-labelledby="title desc">
-  <title id="title">docmirror – moduler och dataflöde</title>
-  <desc id="desc">Modulerna i crates/docmirror/src: cli, config, logging, crawler, router, converters, images, text, writer, index, evaluate, invariants och klienterna mot docling, granite-vlm och svg-worker, med dataflödet från /src till /dst och /state.</desc>
+  <title id="title">docmirror – modules and data flow</title>
+  <desc id="desc">The modules in crates/docmirror/src: cli, config, logging, crawler, router, converters, images, text, writer, index, evaluate, invariants and the clients for docling, granite-vlm and svg-worker, with the data flow from /src to /dst and /state.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -32,14 +32,14 @@
   </style>
   <rect x="0" y="0" width="980" height="900" fill="#ffffff"/>
 
-  <text x="24" y="38" class="t">docmirror – moduler och dataflöde</text>
-  <text x="24" y="62" class="st">crates/docmirror/src: en statisk binär som bara pratar HTTP med ML-tjänsterna</text>
+  <text x="24" y="38" class="t">docmirror – modules and data flow</text>
+  <text x="24" y="62" class="st">crates/docmirror/src: a static binary that only talks HTTP to the ML services</text>
 
-  <!-- Externa gränssnitt överst -->
+  <!-- External interfaces on top -->
   <rect x="16" y="78" width="180" height="64" rx="8" class="vol"/>
-  <text x="28" y="100" class="h">Källträd</text>
+  <text x="28" y="100" class="h">Source tree</text>
   <text x="28" y="120" class="m">/src :ro</text>
-  <text x="28" y="136" class="s">bind, skrivs aldrig</text>
+  <text x="28" y="136" class="s">bind, never written</text>
 
   <rect x="212" y="78" width="258" height="64" rx="8" class="host"/>
   <text x="224" y="98" class="hb">CLI (ENTRYPOINT /docmirror)</text>
@@ -47,14 +47,14 @@
   <text x="224" y="134" class="m">check · healthcheck</text>
 
   <rect x="486" y="78" width="258" height="64" rx="8" class="host"/>
-  <text x="498" y="98" class="hb">Konfiguration</text>
+  <text x="498" y="98" class="hb">Configuration</text>
   <text x="498" y="116" class="m">/config/config.toml :ro</text>
-  <text x="498" y="134" class="s">miljö DOCMIRROR_* och flaggor</text>
+  <text x="498" y="134" class="s">env DOCMIRROR_* and flags</text>
 
   <rect x="760" y="78" width="204" height="64" rx="8" class="pan"/>
-  <text x="772" y="98" class="hb">Avbild (runtime)</text>
-  <text x="772" y="116" class="s">FROM scratch, cirka 16 MB</text>
-  <text x="772" y="134" class="s">musl-binär, USER 65532</text>
+  <text x="772" y="98" class="hb">Image (runtime)</text>
+  <text x="772" y="116" class="s">FROM scratch, ~16 MB</text>
+  <text x="772" y="134" class="s">musl binary, USER 65532</text>
 
   <!-- Container -->
   <rect x="16" y="160" width="788" height="588" rx="12" class="own"/>
@@ -67,27 +67,27 @@
 
   <rect x="212" y="196" width="184" height="66" rx="8" class="mod"/>
   <text x="224" y="216" class="mh">cli</text>
-  <text x="224" y="234" class="s">clap, underkommandon</text>
-  <text x="224" y="252" class="s">slutkod 0 · 1 · 2 · 130</text>
+  <text x="224" y="234" class="s">clap, subcommands</text>
+  <text x="224" y="252" class="s">exit code 0 · 1 · 2 · 130</text>
 
   <rect x="408" y="196" width="184" height="66" rx="8" class="mod"/>
   <text x="420" y="216" class="mh">config</text>
-  <text x="420" y="234" class="s">standard &lt; fil &lt; miljö</text>
-  <text x="420" y="252" class="s">&lt; flaggor; validering</text>
+  <text x="420" y="234" class="s">defaults &lt; file &lt; env</text>
+  <text x="420" y="252" class="s">&lt; flags; validation</text>
 
   <rect x="604" y="196" width="184" height="66" rx="8" class="mod"/>
   <text x="616" y="216" class="mh">logging</text>
   <text x="616" y="234" class="s">tracing → stdout (JSON)</text>
-  <text x="616" y="252" class="s">logs/run-&lt;tid&gt;.jsonl</text>
+  <text x="616" y="252" class="s">logs/run-&lt;time&gt;.jsonl</text>
 
-  <text x="190" y="290" class="lbl">pipeline::convert: avstämning → crawl → beslut → konvertering → städning</text>
+  <text x="190" y="290" class="lbl">pipeline::convert: reconciliation → crawl → decision → conversion → cleanup</text>
 
-  <!-- R2: flödet -->
+  <!-- R2: the flow -->
   <rect x="40" y="306" width="132" height="90" rx="8" class="mod"/>
   <text x="52" y="326" class="mh">crawler</text>
-  <text x="52" y="344" class="s">rekursiv crawl,</text>
-  <text x="52" y="362" class="s">exclude, dolda</text>
-  <text x="52" y="380" class="s">och temp-filer</text>
+  <text x="52" y="344" class="s">recursive crawl,</text>
+  <text x="52" y="362" class="s">exclude, hidden</text>
+  <text x="52" y="380" class="s">and temp files</text>
 
   <rect x="190" y="306" width="132" height="90" rx="8" class="mod"/>
   <text x="202" y="326" class="mh">router</text>
@@ -103,7 +103,7 @@
 
   <rect x="612" y="306" width="176" height="90" rx="8" class="mod"/>
   <text x="624" y="326" class="mh">writer</text>
-  <text x="624" y="344" class="s">frontmatter, källrad,</text>
+  <text x="624" y="344" class="s">frontmatter, source line,</text>
   <text x="624" y="362" class="s">loc, image-text-block</text>
   <text x="624" y="380" class="s">fsio: temp + rename</text>
 
@@ -115,41 +115,41 @@
   <rect x="40" y="424" width="282" height="72" rx="8" class="mod"/>
   <text x="52" y="444" class="mh">text</text>
   <text x="52" y="462" class="s">normalize · paragraph · table_cell</text>
-  <text x="52" y="480" class="s">dehyphenate; styrs av [normalize]</text>
+  <text x="52" y="480" class="s">dehyphenate; set by [normalize]</text>
 
   <rect x="40" y="512" width="282" height="90" rx="8" class="mod"/>
   <text x="52" y="532" class="mh">evaluate · invariants</text>
-  <text x="52" y="550" class="s">evaluate: convert + rapport</text>
-  <text x="52" y="568" class="s">(questions, metrics, render med resvg)</text>
-  <text x="52" y="586" class="s">invariants::check(dst) för check</text>
+  <text x="52" y="550" class="s">evaluate: convert + report</text>
+  <text x="52" y="568" class="s">(questions, metrics, render with resvg)</text>
+  <text x="52" y="586" class="s">invariants::check(dst) for check</text>
 
   <rect x="344" y="424" width="228" height="170" rx="8" class="mod"/>
-  <text x="356" y="444" class="mh">images (bildflöde)</text>
+  <text x="356" y="444" class="mh">images (image flow)</text>
   <text x="356" y="464" class="s">probe: format, min_side_px</text>
   <text x="356" y="482" class="s">classify: diagram | photo</text>
   <text x="356" y="500" class="s">dedup: sha256 + svg_params</text>
-  <text x="356" y="518" class="s">preprocess: 2048², grå kant</text>
+  <text x="356" y="518" class="s">preprocess: 2048², grey pad</text>
   <text x="356" y="536" class="m">vector::SvgProcessor</text>
   <text x="356" y="554" class="m">RasterProcessor</text>
-  <text x="356" y="572" class="s">multipage (flersidig TIFF)</text>
+  <text x="356" y="572" class="s">multipage (multi-page TIFF)</text>
 
   <rect x="612" y="424" width="176" height="170" rx="8" class="mod"/>
   <text x="624" y="444" class="mh">index</text>
   <text x="624" y="464" class="s">Id: 128 bit, base32</text>
-  <text x="624" y="482" class="s">poster: meta · doc ·</text>
+  <text x="624" y="482" class="s">records: meta · doc ·</text>
   <text x="624" y="500" class="s">asset</text>
   <text x="624" y="518" class="s">journal + fsync</text>
-  <text x="624" y="536" class="s">reconcile vid start</text>
-  <text x="624" y="554" class="s">atomisk snapshot</text>
-  <text x="624" y="572" class="s">vid kontrollpunkt</text>
+  <text x="624" y="536" class="s">reconcile at start</text>
+  <text x="624" y="554" class="s">atomic snapshot</text>
+  <text x="624" y="572" class="s">at checkpoint</text>
 
   <line x1="458" y1="396" x2="458" y2="422" class="ar" marker-end="url(#a)"/>
-  <text x="466" y="415" class="s">bilder</text>
+  <text x="466" y="415" class="s">images</text>
   <path d="M572,450 H592 V376 H610" class="ar" marker-end="url(#a)"/>
   <line x1="700" y1="396" x2="700" y2="422" class="ar" marker-end="url(#a)"/>
-  <text x="708" y="415" class="s">poster</text>
+  <text x="708" y="415" class="s">records</text>
 
-  <!-- R4: klienter -->
+  <!-- R4: clients -->
   <path d="M344,384 H333 V624" class="ar" marker-end="url(#a)"/>
   <rect x="40" y="626" width="298" height="76" rx="8" class="mod"/>
   <text x="52" y="646" class="mh">clients::docling (schema, mapper)</text>
@@ -159,20 +159,20 @@
   <rect x="358" y="626" width="142" height="76" rx="8" class="mod"/>
   <text x="370" y="646" class="mh">clients::openai</text>
   <text x="370" y="664" class="s">GET /v1/models</text>
-  <text x="370" y="682" class="s">modellkontroll</text>
+  <text x="370" y="682" class="s">model check</text>
   <line x1="338" y1="664" x2="356" y2="664" class="ar" marker-end="url(#a)"/>
 
   <rect x="520" y="626" width="268" height="76" rx="8" class="mod"/>
   <text x="532" y="646" class="mh">clients::svg + svg_validate</text>
   <text x="532" y="664" class="s">POST /v1/chat/completions</text>
-  <text x="532" y="682" class="s">extrahera &lt;svg&gt;, XML, storlek</text>
+  <text x="532" y="682" class="s">extract &lt;svg&gt;, XML, size</text>
   <line x1="550" y1="594" x2="550" y2="624" class="ar" marker-end="url(#a)"/>
   <text x="558" y="614" class="s">diagram</text>
 
   <rect x="40" y="710" width="748" height="26" rx="6" class="bar"/>
-  <text x="414" y="728" class="s" text-anchor="middle">clients::http – reqwest (rustls), tidsgräns, omförsök med backoff, semafor per tjänst</text>
+  <text x="414" y="728" class="s" text-anchor="middle">clients::http – reqwest (rustls), timeout, retry with backoff, semaphore per service</text>
 
-  <!-- Externa tjänster -->
+  <!-- External services -->
   <line x1="190" y1="736" x2="190" y2="782" class="ar" marker-end="url(#a)"/>
   <text x="198" y="764" class="s">HTTP multipart</text>
   <line x1="429" y1="736" x2="429" y2="782" class="ar" marker-end="url(#a)"/>
@@ -183,7 +183,7 @@
   <rect x="40" y="784" width="298" height="60" rx="8" class="ext"/>
   <text x="52" y="806" class="h">docling</text>
   <text x="326" y="806" class="m" text-anchor="end">:5001</text>
-  <text x="52" y="830" class="s">docling-rs-serve eller docling-py</text>
+  <text x="52" y="830" class="s">docling-rs-serve or docling-py</text>
 
   <rect x="358" y="784" width="142" height="60" rx="8" class="ext"/>
   <rect x="454" y="774" width="40" height="20" rx="4" class="gpu"/>
@@ -197,7 +197,7 @@
   <text x="532" y="808" class="h">svg-worker</text>
   <text x="532" y="830" class="m">:8000/v1</text>
 
-  <!-- Höger: utdata -->
+  <!-- Right: output -->
   <rect x="824" y="306" width="140" height="90" rx="8" class="vol"/>
   <text x="836" y="326" class="mh">/dst</text>
   <text x="836" y="344" class="s">*.md</text>
@@ -213,18 +213,18 @@
   <text x="836" y="544" class="s">reports/</text>
   <line x1="790" y1="516" x2="822" y2="516" class="ar" marker-start="url(#a)" marker-end="url(#a)"/>
 
-  <!-- Teckenförklaring -->
+  <!-- Legend -->
   <rect x="24" y="866" width="22" height="14" rx="3" class="mod"/>
-  <text x="52" y="878" class="s">modul</text>
+  <text x="52" y="878" class="s">module</text>
   <rect x="110" y="866" width="22" height="14" rx="3" class="own"/>
-  <text x="138" y="878" class="s">egen avbild</text>
+  <text x="138" y="878" class="s">own image</text>
   <rect x="232" y="866" width="22" height="14" rx="3" class="ext"/>
-  <text x="260" y="878" class="s">tredjepartsavbild</text>
+  <text x="260" y="878" class="s">third-party image</text>
   <rect x="392" y="866" width="22" height="14" rx="3" class="vol"/>
-  <text x="420" y="878" class="s">montering, data</text>
+  <text x="420" y="878" class="s">mount, data</text>
   <rect x="546" y="866" width="22" height="14" rx="3" class="host"/>
-  <text x="574" y="878" class="s">externt gränssnitt</text>
+  <text x="574" y="878" class="s">external interface</text>
   <rect x="712" y="864" width="36" height="18" rx="4" class="gpu"/>
   <text x="730" y="878" class="gt" text-anchor="middle">GPU</text>
-  <text x="756" y="878" class="s">kräver NVIDIA-GPU</text>
+  <text x="756" y="878" class="s">requires NVIDIA GPU</text>
 </svg>
