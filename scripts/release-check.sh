@@ -585,13 +585,15 @@ step_deploy() {
 
     echo "deploy: docker compose up -d --wait"
     dcd up -d --wait --wait-timeout 300 || { dcd logs --tail 50; err "deploy stack did not become healthy"; return 1; }
+    # Demokorpusen kopierades in nyss, så första passet skjuter ofta upp alla filer
+    # (settle_secs, 10 s). Vänta på ett pass som inte skjuter upp något.
     i=0
-    until dcd logs docmirror 2>/dev/null | grep -q '"watch pass finished"'; do
+    until dcd logs docmirror 2>/dev/null | grep '"watch pass finished"' | grep -q '"deferred":0[,}]'; do
         i=$((i + 1))
-        [ "$i" -le 60 ] || { dcd logs --tail 50 docmirror; err "no watch pass finished within 300 s"; return 1; }
+        [ "$i" -le 60 ] || { dcd logs --tail 50 docmirror; err "no watch pass without deferred files within 300 s"; return 1; }
         sleep 5
     done
-    dcd logs docmirror 2>/dev/null | grep '"watch pass finished"' | tail -n 1
+    dcd logs docmirror 2>/dev/null | grep '"watch pass finished"' | grep '"deferred":0[,}]' | tail -n 1
     dcd stop docmirror || { err "cannot stop the watch service"; return 1; }
     dcd run --rm -T --no-deps docmirror check /dst || { err "DST invariants violated (deploy)"; return 1; }
     hits=$(grep -rl -i 'styrgrupp' "$deploy_dir/dst" --include='*.md' | wc -l | tr -d ' ')
