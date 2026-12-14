@@ -38,6 +38,10 @@ Purpose: everything that is not yet verified or decided, grouped by what is requ
 - inotify on overlay has only been tried in the container with a named volume.
 - **No lock between `watch` and `convert`.** If `convert` runs while `watch` is working against the same `DST` and `state`, `docmirror check` can see assets without an entry until the next pass has cleaned up (seen 2026-12-12 with `deploy/compose.yaml`). An exclusive lock file in `state_dir` (`std::fs::File::try_lock`) would be the fix, but locking through Docker Desktop's bind mounts on Windows and macOS has not been tested. For now the quick start says that watching must be stopped before `convert`.
 
+## Release check on GitHub (decision 0125)
+
+- Step d compiles the test binaries from scratch in the cargo volumes (about 4 min per run), because the volumes do not survive between runs. Options: an image target with prebuilt test binaries that the `itest` services run, or saving the volumes with `actions/cache` (several GB, close to the 10 GB cache limit per repository).
+
 ## Delivery (decision 0121)
 
 - The images are built only for `linux/amd64`; arm64 requires `docling-rs-serve` to exist for arm64 and the torch wheels in the CPU images to be pinned for aarch64 as well.

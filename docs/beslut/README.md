@@ -132,3 +132,4 @@ Regressionstester för granskningsfixarna heter `review_NN_*` (NN = fyndets numm
 | 0122 | [Användardokumentation på engelska](0122-dokumentation-pa-engelska.md) | Dokumentation | 2026-12-12 | Gällande |
 | 0123 | [GPU som vanligt körsätt: fristående compose-fil för GPU](0123-gpu-compose-for-anvandare.md) | Release | 2026-12-12 | Gällande |
 | 0124 | [Release-kontrollen körs på GitHub](0124-release-kontroll-pa-github.md) | Release | 2026-12-12 | Gällande |
+| 0125 | [Release-kontrollen på GitHub bygger med cache](0125-release-kontroll-med-byggcache.md) | Release | 2026-12-14 | Gällande |

@@ -6,6 +6,10 @@
 # Release-agenten släpper bara om den senaste lyckade körningen gäller HEAD, eller en
 # commit där skillnaden mot HEAD bara är dokumentation (samma sökvägar som paths-ignore).
 # Stegen som kräver GPU, svg-worker-bygget eller modellvikterna (g, h, i) körs inte här.
+#
+# Beslut 0125: avbilderna byggs här med Buildx och GitHub-cachen (samma cache som ci.yml)
+# och skriptet körs med --prebuilt, så att steg c inte bygger allt utan cache igen.
+# Lint och test byggs fortfarande här, så en grön körning täcker dem för samma commit.
 
 name: release-check
 
@@ -49,10 +53,54 @@ jobs:
           docker system prune -af >/dev/null
           df -h /
 
-      - name: scripts/release-check.sh --watch
+      - uses: docker/setup-buildx-action@v3
+
+      # Samma mål och cache-scope som ci.yml (bara läsning); mock-openai har ett eget.
+      - name: lint (cargo fmt --check, clippy -D warnings)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/docmirror.Dockerfile
+          target: lint
+          push: false
+          cache-from: type=gha,scope=lint
+
+      - name: test (cargo test --locked)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/docmirror.Dockerfile
+          target: test
+          push: false
+          cache-from: type=gha,scope=test
+
+      - name: runtime (docmirror:release)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/docmirror.Dockerfile
+          target: runtime
+          push: false
+          load: true
+          tags: docmirror:release
+          cache-from: type=gha,scope=runtime
+
+      - name: mock-openai (docmirror-mock-openai:release)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/docmirror.Dockerfile
+          target: mock-openai
+          push: false
+          load: true
+          tags: docmirror-mock-openai:release
+          cache-from: type=gha,scope=mock-openai
+          cache-to: type=gha,scope=mock-openai,mode=max
+
+      - name: scripts/release-check.sh --watch --prebuilt
         env:
           TMPDIR: ${{ runner.temp }}
-        run: scripts/release-check.sh --watch
+        run: scripts/release-check.sh --watch --prebuilt
 
       - name: sammanfattning
         if: always()

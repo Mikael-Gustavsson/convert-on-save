@@ -1,7 +1,7 @@
 # 0124 Release-kontrollen körs på GitHub
 
 - **Datum:** 2026-12-12
-- **Status:** Gällande. Ändrar hur [0090](0090-release-agenten.md) (release-agenten) och [0084](0084-release-check-skript.md) (release-kontrollen) används; skriptet är oförändrat.
+- **Status:** Gällande. Ändrar hur [0090](0090-release-agenten.md) (release-agenten) och [0084](0084-release-check-skript.md) (release-kontrollen) används; skriptet är oförändrat. Kompletteras av [0125](0125-release-kontroll-med-byggcache.md) (avbilderna byggs med cache, `--prebuilt`).
 - **Källa:** Användaren, efter release 0.1.2: kontrollerna ska köras på GitHub, inte hänga på att den som klonat repot kör dem lokalt före en release; en ändring som bara rör dokumentation ska inte fördröja releasen (2026-12-12).
 
 ## Bakgrund

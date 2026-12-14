@@ -2,7 +2,7 @@
 
 Purpose: how a release is checked and made. The script's details are in [scripts/AGENTS.md](../../scripts/AGENTS.md).
 
-Release check (PRD section 10). It runs **on GitHub** ([decision 0124](../beslut/0124-release-kontroll-pa-github.md)): the workflow `.github/workflows/release-check.yml` runs `scripts/release-check.sh --watch` on every push to `main` that changes more than documentation, and on demand. The summary is in the run's job summary and in the artifact `release-check` (summary and logs per step).
+Release check (PRD section 10). It runs **on GitHub** ([decision 0124](../beslut/0124-release-kontroll-pa-github.md)): the workflow `.github/workflows/release-check.yml` runs `scripts/release-check.sh --watch --prebuilt` on every push to `main` that changes more than documentation, and on demand. The workflow builds `lint`, `test`, `runtime` and `mock-openai` itself with the GitHub build cache that `ci.yml` also uses, so step c only checks the images ([decision 0125](../beslut/0125-release-kontroll-med-byggcache.md)). The summary is in the run's job summary and in the artifact `release-check` (summary and logs per step).
 
 ```sh
 gh workflow run release-check.yml [-f ref=<branch or sha>]     # on demand
@@ -14,7 +14,7 @@ A release is allowed only when `scripts/release-gate.sh` passes for the tag's co
 The same script runs locally, for example before pushing, and for the steps that need hardware GitHub does not have (g, h, i):
 
 ```sh
-scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--with-svg-worker] [--update-reports] [--keep] [--verbose]
+scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--with-svg-worker] [--prebuilt] [--update-reports] [--keep] [--verbose]
 # summary: <tmp>/release-check-summary.md, logs: <tmp>/logs/<step>.log
 ```
 
@@ -24,7 +24,7 @@ scripts/release-check.sh [--allow-dirty] [--gpu] [--cpu-models] [--watch] [--wit
 |---|---|---|
 | a git | clean working copy, `Cargo.lock` checked in | `--allow-dirty` only gives a warning |
 | b compose | `config -q` for all profiles and combinations | |
-| c build | `lint`, `test`, `runtime` (`docmirror:release`), `mock-openai`; the image without a shell | |
+| c build | `lint`, `test`, `runtime` (`docmirror:release`), `mock-openai`; the image without a shell | `--prebuilt`: builds nothing, checks the images the caller built |
 | d itest | `docling_live` (dev), `vlm_mock_live`/`svg_mock_live` (mock) | |
 | e e2e-cpu | the corpus, `evaluate --fail-under 1.0`, second run 0, `--force`, `docmirror check` | |
 | f e2e-mock | `MOCK_SVG=ok` (`--fail-under 0.9`) and `MOCK_SVG=broken` | |

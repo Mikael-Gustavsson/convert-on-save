@@ -9,7 +9,9 @@
 #   a  git          ren arbetskopia (--allow-dirty: bara varning), Cargo.lock incheckad
 #   b  compose      docker compose --profile <p> config -q för alla profiler
 #   c  build        --target lint, test, runtime (docmirror:release), mock-openai;
-#                   runtime-avbilden saknar skal, --version/--help/healthcheck fungerar
+#                   runtime-avbilden saknar skal, --version/--help/healthcheck fungerar.
+#                   Med --prebuilt byggs inget: avbilderna måste redan finnas
+#                   (GitHub-arbetsflödet bygger alla fyra målen med cache, beslut 0125)
 #   d  itest        docling_live (profil dev) och vlm/svg_mock_live (profil mock)
 #   e  e2e-cpu      korpusen i profilen cpu: evaluate --fail-under 1.0, andra körningen
 #                   konverterar 0, --force skriver om allt, `docmirror check`
@@ -40,13 +42,17 @@
 #
 # Användning:
 #   scripts/release-check.sh [--allow-dirty] [--with-svg-worker] [--gpu]
-#                            [--cpu-models] [--watch] [--update-reports] [--keep] [--verbose]
+#                            [--cpu-models] [--watch] [--prebuilt] [--update-reports]
+#                            [--keep] [--verbose]
 #
 #   --allow-dirty      ändrad arbetskopia ger varning i stället för fel
 #   --with-svg-worker  bygg även svg-worker-avbilden (långsamt, stort)
 #   --gpu              kör GPU-testerna (hoppas över med "skipped (no GPU)" utan GPU)
 #   --cpu-models       kör steg i (Granite på CPU, profilen cpu-vlm; långsamt)
 #   --watch            kör steg j (levande test av docmirror watch i profilen mock)
+#   --prebuilt         steg c bygger inget utan kontrollerar docmirror:release och
+#                      docmirror-mock-openai:release som redan finns; den som anropar
+#                      ansvarar för att lint och test har byggts för samma commit
 #   --update-reports   kopiera de genererade rapporterna (cpu, mock, cpu-vlm) till reports/
 #   --keep             behåll arbetskatalogen (SRC/DST/state) för felsökning
 #   --verbose          visa stegens utdata direkt (annars bara i loggfilerna)
@@ -64,6 +70,7 @@ with_svg_worker=0
 want_gpu=0
 want_cpu_models=0
 want_watch=0
+prebuilt=0
 update_reports=0
 keep=0
 verbose=0
@@ -79,6 +86,7 @@ for arg in "$@"; do
         --gpu) want_gpu=1 ;;
         --cpu-models) want_cpu_models=1 ;;
         --watch) want_watch=1 ;;
+        --prebuilt) prebuilt=1 ;;
         --update-reports) update_reports=1 ;;
         --keep) keep=1 ;;
         --verbose) verbose=1 ;;
@@ -305,6 +313,18 @@ step_compose() {
 }
 
 step_build() {
+    if [ "$prebuilt" -eq 1 ]; then
+        for img in docmirror:release docmirror-mock-openai:release; do
+            docker image inspect "$img" >/dev/null 2>&1 || { err "--prebuilt: image $img is missing"; return 1; }
+        done
+        echo "--prebuilt: no docker build; lint and test were built by the caller"
+    else
+        build_images || return 1
+    fi
+    check_runtime_image
+}
+
+build_images() {
     for target in lint test; do
         echo "docker build --target $target"
         docker build -f docker/docmirror.Dockerfile --target "$target" . || { err "docker build --target $target failed"; return 1; }
@@ -315,7 +335,9 @@ step_build() {
     echo "docker build --target mock-openai -t docmirror-mock-openai:release"
     docker build -f docker/docmirror.Dockerfile --target mock-openai -t docmirror-mock-openai:release . \
         || { err "docker build --target mock-openai failed"; return 1; }
+}
 
+check_runtime_image() {
     # Binären: --version, --help, healthcheck.
     v=$(docker run --rm docmirror:release --version) || { err "docmirror --version failed"; return 1; }
     echo "$v"
@@ -652,7 +674,11 @@ info "version $version, project $project, temp $tmp"
 
 run_step a "git: clean tree, Cargo.lock committed" step_git
 run_step b "compose config -q (10 profiles, 2 combinations)" step_compose
-run_step c "docker build lint/test/runtime/mock-openai + image checks" step_build
+if [ "$prebuilt" -eq 1 ]; then
+    run_step c "prebuilt images (workflow built lint/test/runtime/mock-openai) + image checks" step_build
+else
+    run_step c "docker build lint/test/runtime/mock-openai + image checks" step_build
+fi
 run_step d "itest (docling_live) + itest-mock" step_itest
 run_step e "e2e cpu: evaluate 1.0, 2nd run 0, --force, check" step_e2e_cpu
 run_step f "e2e mock: MOCK_SVG=ok (0.9, SVG) + broken (partial)" step_e2e_mock

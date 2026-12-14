@@ -19,6 +19,7 @@ Syfte: `release-check.sh`, kontrollerna före en release (PRD avsnitt 10), som k
 | Steg i (`--cpu-models`) | [0111](../docs/beslut/0111-release-check-cpu-models.md) |
 | Release-agenten | [0090](../docs/beslut/0090-release-agenten.md) |
 | Kontrollen på GitHub, `release-gate.sh` | [0124](../docs/beslut/0124-release-kontroll-pa-github.md) |
+| `--prebuilt`, byggcachen på GitHub | [0125](../docs/beslut/0125-release-kontroll-med-byggcache.md) |
 | Steg k (den fristående stacken), publicering | [0121](../docs/beslut/0121-leverans-ghcr-och-fristaende-compose.md) |
 | Senaste resultat | [docs/resultat.md](../docs/resultat.md) (WP9) |
 
