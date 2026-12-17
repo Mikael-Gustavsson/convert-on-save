@@ -83,8 +83,8 @@ docker compose up -d
 from `SRC_PATH`, so it must not be more accessible than the source. Exclude directories
 with an empty `.docmirror-ignore` file.
 
-The first pass takes time: about 20 files per minute on an ordinary laptop without a GPU,
-so 1.5–2 hours for 2,000 files. You can search what is finished in the meantime.
+The first pass takes time: just over 2 hours for 2,000 files (about 16 files per minute)
+on an ordinary laptop without a GPU. You can search what is finished in the meantime.
 
 ### Documents in Teams, SharePoint or OneDrive
 

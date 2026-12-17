@@ -19,9 +19,11 @@ Purpose: everything that is not yet verified or decided, grouped by what is requ
 
 ## Real documents (first run 2026-12-17)
 
-- Embedded SVG images in Word documents are rejected (`okänt bildformat (angiven typ image/svg+xml)`, `crates/docmirror/src/images.rs`), and the document becomes `partial`. In the first 392 files of a real project share this was the only warning: 32 images, and 7 of 207 Word documents were `partial`. To be decided: store such an SVG as an asset after the same validation as Unlimited-SVG's output, or skip it without `partial` when Word also supplies a raster fallback.
-- The old Office formats (`.doc`, `.xls`, `.ppt`) and `.msg` are `unsupported`. Real shares contain them; whether they should be converted is not decided.
-- The pace (about 20 files per minute on a laptop, docling at about 4 of 8 CPUs) is measured on the first 20 minutes only. To be updated in [resultat.md](resultat.md) and the README when a full pass has been measured.
+- Embedded SVG images in Word documents are rejected (`okänt bildformat (angiven typ image/svg+xml)`, `crates/docmirror/src/images.rs`), and the document becomes `partial`. In a real project share of 1,989 files this was the only cause of `partial`: 211 images in 70 of 723 Word documents. To be decided: store such an SVG as an asset after the same validation as Unlimited-SVG's output, or skip it without `partial` when Word also supplies a raster fallback.
+- The old Office formats (`.doc`, `.xls`, `.ppt`), `.msg` and `.eps` are `unsupported`. The share held 23, 8 and 56 of them; whether they should be converted is not decided.
+- A PDF with a very large page (a roll-up banner, 7228x17008 px when rendered) fails with HTTP 500 from docling: over the 15000 px cap per side. Docling's message suggests raising `DOCLING_RS_MAX_RENDER_PIXELS`; not tested, nor is the effect on memory.
+- A polling pass over 1,989 files took about 90 s on a Windows bind mount, with nothing changed and one failed file to retry. [bevakning.md](drift/bevakning.md) gives about 1 minute per 20,000 unchanged files. The cause is not investigated. With the default poll interval of 60 s, `watch` is then working more than half the time (low CPU use); by the rule of thumb in bevakning.md the interval should be at least 15 minutes here.
+- A file that always fails is retried in every pass (`Reason::Retry`, `crates/docmirror/src/pipeline.rs`). To be decided: skip the retry until the file changes when the error is permanent.
 
 ## CPU models (WP10)
 

@@ -32,4 +32,13 @@ Purpose: results and times measured per work package (the corpus in `tests/fixtu
 
 ## First run on real documents (2026-12-17)
 
-**Measured, partial** (release 0.1.2, the standalone `deploy/compose.yaml`, default mode without models; laptop with 8 cores and 32 GB RAM, Docker Desktop with 8 CPUs and 15 GiB, SRC and DST as Windows bind mounts): a project share of 1,989 files (2.6 GB, mostly DOCX and PDF) copied from Teams. After 20.5 minutes 392 files were converted, about 19 per minute: 383 `ok`, 7 `partial` (all DOCX), 2 `unsupported`. At that pace the whole share takes about 1 h 45 min; the full pass was not finished when this was written. `docling` used about 4 CPUs and 1.5 GiB, `docmirror` 93 MiB.
+**Measured** (release 0.1.2, the standalone `deploy/compose.yaml`, default mode without models; laptop with 8 cores and 32 GB RAM, Docker Desktop with 8 CPUs and 15 GiB, SRC and DST as Windows bind mounts): a project share of 1,989 files (2.6 GB) copied from Teams, of which 723 DOCX, 699 PDF, 131 PPTX and 101 XLSX. The first pass took 2 h 7 min (7,635 s): 15.6 files and 67 pages per minute on average, 8,569 pages in all. The pace was uneven: 488, 416, 561 and 393 files in the first four half-hours, and 130 in the last 7 minutes.
+
+| Status | Files | Comment |
+|---|---|---|
+| `ok` | 1,799 (90.5 %) | |
+| `partial` | 70 (3.5 %) | All DOCX, all because of embedded SVG images (211 images) |
+| `unsupported` | 119 (6.0 %) | 56 EPS, 20 DOC, 13 INI, 8 MSG, 7 ZIP, 15 others |
+| `failed` | 1 | A large-format PDF (a roll-up banner) over docling's render limit |
+
+`docling` used about 4–5.5 CPUs and 1.5 GiB, sampled during the pass. The eight polling passes that followed took 79–104 s each, with only the failed file to retry; docling rejected it in about 30 ms, so the time is spent elsewhere ([oppna-fragor.md](oppna-fragor.md), "Real documents").

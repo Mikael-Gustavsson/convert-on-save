@@ -61,11 +61,12 @@ from an AI agent:
    default mode needs no model and no GPU.
 3. **Let the first pass run.** On an ordinary laptop (8 cores, 32 GB RAM, Windows with
    Docker Desktop, no GPU), a project share of about 2,000 files, mostly Word and PDF,
-   was converted at **about 20 files per minute** during the first 20 minutes. At that
-   pace the whole share takes 1.5–2 hours. Long PDFs and presentations with many images
-   take longer. You can search what is finished while the rest is converted, and later
-   passes only convert what has changed.
-4. **Expect some gaps.** Old Office formats (`.doc`, `.xls`, `.ppt`), e-mail (`.msg`)
+   took **just over 2 hours**: about 16 files per minute on average, 8,600 pages in all.
+   The pace is uneven, since short Word files are much faster than long PDFs and
+   presentations with many images. You can search what is
+   finished while the rest is converted, and later passes only convert what has changed.
+4. **Expect some gaps.** In that run 90 % of the files were converted in full, 4 % in part
+   and 6 % not at all. Old Office formats (`.doc`, `.xls`, `.ppt`), e-mail (`.msg`)
    and archives are searchable by file name only. A document where an image could not be
    read gets `status: "partial"`, but keeps its text.
 5. **Ask an AI agent.** Give it the [example skill](#searching-with-an-ai-agent) and the
