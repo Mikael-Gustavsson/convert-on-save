@@ -29,3 +29,7 @@ Purpose: results and times measured per work package (the corpus in `tests/fixtu
 ## WP11
 
 **Measured** (the development machine): in-process inotify about 0.3 s (debounce 200 ms) versus polling about 1.0 s (poll 1 s). Live test in `mock` (settle 2 s, debounce 2 s): inotify new/changed/deleted file 2.1/2.1/2.1 s. Polling at 5 s: 2.3/3.9/5.0 s. Windows bind mount (9p) becomes polling only, as it should.
+
+## First run on real documents (2026-12-17)
+
+**Measured, partial** (release 0.1.2, the standalone `deploy/compose.yaml`, default mode without models; laptop with 8 cores and 32 GB RAM, Docker Desktop with 8 CPUs and 15 GiB, SRC and DST as Windows bind mounts): a project share of 1,989 files (2.6 GB, mostly DOCX and PDF) copied from Teams. After 20.5 minutes 392 files were converted, about 19 per minute: 383 `ok`, 7 `partial` (all DOCX), 2 `unsupported`. At that pace the whole share takes about 1 h 45 min; the full pass was not finished when this was written. `docling` used about 4 CPUs and 1.5 GiB, `docmirror` 93 MiB.

@@ -8,6 +8,12 @@ versioned separately with `schema` in the `_meta` record.
 
 ## [Unreleased]
 
+### Added
+
+- README: "What to expect", a first run on real documents from local copy to an AI
+  agent's answer, with a measured conversion pace. Quickstart: how to mirror documents
+  from Teams, SharePoint or OneDrive.
+
 ### Changed
 
 - **The release check runs on GitHub** (decision 0124): the workflow `release-check.yml`

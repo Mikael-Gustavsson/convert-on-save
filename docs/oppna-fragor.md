@@ -17,6 +17,12 @@ Purpose: everything that is not yet verified or decided, grouped by what is requ
 - Whether `ocr_lang = "swe+eng"` works in docling-rs (only `swe` is verified). *(Step 0)*
 - The classification thresholds (`diagram_max_unique_colors`, `diagram_min_flat_ratio`) are calibrated on four synthetic images; the evaluation (WP8) is to test them on real photos, JPEG diagrams and scanned pages. *(WP7)*
 
+## Real documents (first run 2026-12-17)
+
+- Embedded SVG images in Word documents are rejected (`okänt bildformat (angiven typ image/svg+xml)`, `crates/docmirror/src/images.rs`), and the document becomes `partial`. In the first 392 files of a real project share this was the only warning: 32 images, and 7 of 207 Word documents were `partial`. To be decided: store such an SVG as an asset after the same validation as Unlimited-SVG's output, or skip it without `partial` when Word also supplies a raster fallback.
+- The old Office formats (`.doc`, `.xls`, `.ppt`) and `.msg` are `unsupported`. Real shares contain them; whether they should be converted is not decided.
+- The pace (about 20 files per minute on a laptop, docling at about 4 of 8 CPUs) is measured on the first 20 minutes only. To be updated in [resultat.md](resultat.md) and the README when a full pass has been measured.
+
 ## CPU models (WP10)
 
 - Granite 2B on CPU has not been run through docling (only directly in step 0).

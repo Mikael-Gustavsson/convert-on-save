@@ -83,6 +83,42 @@ docker compose up -d
 from `SRC_PATH`, so it must not be more accessible than the source. Exclude directories
 with an empty `.docmirror-ignore` file.
 
+The first pass takes time: about 20 files per minute on an ordinary laptop without a GPU,
+so 1.5–2 hours for 2,000 files. You can search what is finished in the meantime.
+
+### Documents in Teams, SharePoint or OneDrive
+
+docmirror reads a local directory and has no connection to Microsoft 365. Files in a
+Teams channel are stored in SharePoint, so the same method works for all three: get a
+local copy, and point `SRC_PATH` at the copy.
+
+On Windows with the OneDrive client:
+
+1. In Teams or SharePoint, choose **Add shortcut to OneDrive** (or **Sync**) for the
+   folder. It then gets a local path under your OneDrive directory.
+2. Copy it to an ordinary directory. The files are often online-only placeholders; the
+   copy downloads them. Run with `/L` added first to see what would be copied:
+
+   ```powershell
+   robocopy "C:\Users\me\OneDrive - Example\Project - General" D:\project-src /MIR /XF desktop.ini .docmirror-ignore /R:2 /W:5
+   ```
+
+   `/MIR` **deletes** files in the destination that are not in the source, so use a
+   directory of its own. Exit codes 0–7 mean success. Add patterns after `/XF` for large
+   files that docmirror cannot read (for example `*.dat`), and `/XD "name"` for
+   directories that should not be mirrored.
+3. Set `SRC_PATH=D:/project-src` and `SOURCE_URL_BASE` to the folder's address in
+   SharePoint, so that the hits link to the originals:
+   `https://example.sharepoint.com/sites/project/Shared%20Documents/General/`.
+4. Run the same `robocopy` command again to fetch changes, by hand or from Task Scheduler.
+   The watcher picks them up.
+
+On Linux and macOS, [`rclone sync`](https://rclone.org/onedrive/) can do the same; this
+has not been tested by the project.
+
+The permissions in SharePoint do not follow the files: everyone who can read `DST_PATH`
+can read all the text.
+
 ## 5. Scanned pages and diagrams (optional)
 
 Without models, Docling reads text, tables and (with OCR) text in images. Two models can

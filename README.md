@@ -48,6 +48,47 @@ and [`docmirror-svg-cpu`](https://github.com/Mikael-Gustavsson/convert-on-save/p
 Document conversion is done by
 [`docling-rs-serve`](https://github.com/docling-project) (about 3 GB).
 
+## What to expect
+
+What a first run on real documents looks like, from a project's shared files to an answer
+from an AI agent:
+
+1. **Get the files onto a local disk.** docmirror reads a directory, not Teams,
+   SharePoint or OneDrive. Copy or sync such files first
+   ([how](deploy/README.md#documents-in-teams-sharepoint-or-onedrive)), and leave out
+   large files it cannot read, such as raw data.
+2. **Configure and start.** Set four paths in `.env` and run `docker compose up -d`. The
+   default mode needs no model and no GPU.
+3. **Let the first pass run.** On an ordinary laptop (8 cores, 32 GB RAM, Windows with
+   Docker Desktop, no GPU), a project share of about 2,000 files, mostly Word and PDF,
+   was converted at **about 20 files per minute** during the first 20 minutes. At that
+   pace the whole share takes 1.5–2 hours. Long PDFs and presentations with many images
+   take longer. You can search what is finished while the rest is converted, and later
+   passes only convert what has changed.
+4. **Expect some gaps.** Old Office formats (`.doc`, `.xls`, `.ppt`), e-mail (`.msg`)
+   and archives are searchable by file name only. A document where an image could not be
+   read gets `status: "partial"`, but keeps its text.
+5. **Ask an AI agent.** Give it the [example skill](#searching-with-an-ai-agent) and the
+   path to `DST`. This is the kind of answer to expect, here written from the demo
+   documents:
+
+   > **What will the new monthly rent be?** SEK 18,400.
+   > - `skannat-avtal.pdf`, page 1 (scanned): "Hyran höjs till 18 400 kronor per månad."
+   >
+   > **Who is the project manager?** Ylva Ängström.
+   > - `Projektöversikt.pptx`, slide 3 (text in an image): "Projektledare Ylva Ängström"
+   >
+   > **Which consultancy cost was not budgeted?** SEK 342,000 to Öresundsgruppen.
+   > - `budget.xlsx`, sheet "Utfall Q3": "Konsulttjänster Öresundsgruppen", 342000,
+   >   "Ej budgeterat"
+
+The answers are only as good as the documents. A real share also holds drafts, old
+versions and documents that contradict each other, so ask for sources and dates, and
+check the original before you rely on an answer. Word documents have no page numbers in
+the mirror and are cited as a whole. The conversion is local, but a cloud-based agent
+sends the text it reads to its provider: exclude sensitive directories first (see
+[Permissions](#permissions)).
+
 ## How it works
 
 ![System overview: docmirror, docling, granite-vlm, svg-worker, networks and volumes](docs/diagrams/oversikt.svg)
