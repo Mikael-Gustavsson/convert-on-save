@@ -22,6 +22,10 @@ versioned separately with `schema` in the `_meta` record.
   it, or for an earlier commit that differs only in documentation; the release agent and
   the release workflow both require it. The release agent no longer runs the check
   locally.
+- **`examples/skills/docmirror-search`** finds more and cites better: it sets a UTF-8
+  locale, without which `grep -i` can miss words with `å`, `ä` or `ö` in another case, uses
+  `grep` where `rg` is not installed, warns when the mirror is incomplete, groups copies
+  of the same text and looks for sources that contradict the first answer.
 
 ## [0.1.2] - 2026-12-12
 

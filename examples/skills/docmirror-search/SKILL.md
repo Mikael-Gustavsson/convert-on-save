@@ -16,34 +16,73 @@ Set `DST` below to the mirror's root (the directory that contains `_index.jsonl`
 
 ## Steps
 
-### 1. Find the mirror
+### 1. Find the mirror and check that it is complete
 
 ```sh
 ls "$DST/_index.jsonl"
+grep -c '"type":"doc"' "$DST/_index.jsonl"     # documents in the index
+find "$DST" -name '*.md' | wc -l               # documents on disk
 ```
 
-Done when `_index.jsonl` exists in `$DST`. If it is missing, you are not at the root of a
-mirror: look for `_index.jsonl` one or two levels down, or ask for the path.
+If `_index.jsonl` is missing, you are not at the root of a mirror: look for it one or two
+levels down, or ask for the path.
+
+The two counts are equal when the mirror is at rest. If they differ, a conversion is
+probably running (the index is written at checkpoints): search the `.md` files, not the
+index, and say in the answer that documents may still be missing.
+
+Done when you have the root and know whether the counts agree.
 
 ### 2. Search
 
-Search the Markdown files, case-insensitive, with line numbers:
+Set a UTF-8 locale first, in **every** shell call that runs `grep` (the variable may not
+survive to the next call). Without it `grep -i` silently misses hits where `å`, `ä`, `ö`
+or other non-ASCII letters differ in case: `örebro` does not find `Örebro`.
 
 ```sh
-rg -n -i 'styrgrupp' "$DST" --glob '*.md'
-rg -n -i -e 'hyra' -e 'månadshyra' "$DST" --glob '*.md'       # several terms
-rg -l -i 'budget' "$DST/ekonomi" --glob '*.md'                 # one directory
-rg --files "$DST" --glob '*.md' | rg -i 'protokoll'            # by file name
+export LC_ALL=C.UTF-8                          # or en_US.UTF-8
+echo 'ÅÄÖ' | grep -ci 'åäö'                    # must print 1
 ```
+
+Search the Markdown files, case-insensitive, with line numbers. `-o` with some context
+keeps the output readable: a table row or a paragraph is one line and can be thousands of
+characters long.
+
+```sh
+grep -rnoiE '.{0,120}styrgrupp.{0,120}' "$DST" --include='*.md'
+grep -rnoiE '.{0,120}(hyra|hyran|hyres).{0,120}' "$DST" --include='*.md'  # several terms
+grep -rliE 'budget' "$DST/ekonomi" --include='*.md'                       # one directory
+find "$DST" -name '*.md' | grep -i 'protokoll'                            # by file name
+```
+
+`rg` is faster where it is installed (`rg -n -i -o '…' "$DST" --glob '*.md'`); a search
+tool built into your agent works too. Never read "command not found" as "no hits".
 
 Search in the **language of the documents**, not of the question: translate the terms,
 and add synonyms, inflections and word stems (`hyr` matches `hyra`, `hyran`,
-`månadshyran`). Numbers may be written with spaces or other separators
+`månadshyran`). A project often mixes languages, so search in each of them
+(`gallras|bevaras|retention`). Numbers may be written with spaces or other separators
 (`18 400`, `18400`). Text from images, scans and diagrams is plain text in the `.md`, so
 one search covers it all.
 
+**Too many hits** usually means copies: templates, versions and per-recipient variants of
+one document. Group the hits by their text to see what is actually different:
+
+```sh
+grep -rhoiE '.{0,80}ca 30 år.{0,80}' "$DST" --include='*.md' | sort | uniq -c | sort -rn
+```
+
+Then pick one document per distinct statement, in this order: signed or decided before
+draft or template, newest `source_mtime` before older, and outside archive directories
+(`Arkiv`, `old`) before inside. Never let a cut-off hit list decide: narrow the search
+until you have seen every distinct statement.
+
+**Look for what contradicts or qualifies the first answer**, such as a plan that says the
+matter is undecided, or a later version with another figure. Search the document types
+that would settle the question (agreement, plan, decision, application) by file name too.
+
 Done when every term of the question has been searched with its variants, and you have
-either hits to locate or a list of the searches that found nothing.
+either the distinct statements to locate or a list of the searches that found nothing.
 
 ### 3. Locate every hit
 
@@ -61,21 +100,27 @@ sed -n "$((n-5)),$((n+5))p" "$f"                                # the context
 | `<!-- docmirror:loc slide=7 -->` | slide 7 (PowerPoint) |
 | `<!-- docmirror:loc sheet="Budget 2025" -->` | sheet "Budget 2025" (Excel) |
 | `<!-- docmirror:loc part="bilaga.pdf" -->` | the part `bilaga.pdf` |
-| none above the hit | the whole document (Word, HTML, text files and single images have no markers) |
+| none above the hit, or the hit is in the front matter | the whole document (Word, HTML, text files and single images have no markers; a hit in the front matter is the file name or title, not the content) |
 
 A hit between `<!-- docmirror:image-text <id> -->` and `<!-- /docmirror:image-text -->`
 is text **in an image** on that page or slide (OCR, or the text of a diagram); say so
 when you cite it. The image itself is the link just above the block
 (`../_assets/…/<id>.svg` or `.png`).
+OCR of small or handwritten text can be garbled: open the image and check before you rely
+on a figure or a name from it.
+
+In a table, the column names are in the first rows below the sheet's marker or the heading
+(sometimes a group heading first, then the names); read them before you interpret a cell.
 
 Done when every hit you will use has a location, or is known to have none.
 
 ### 4. Read the document's header
 
-The file starts with YAML front matter and the source line:
+The file starts with YAML front matter and the source line. Print only the fields you
+need; the list of `assets` can be long:
 
 ```sh
-sed -n '1,/^> Källa:/p' "$f"
+sed '/^> Källa:/q' "$f" | grep -E '^(source_url|source_path|title|status|status_reason|source_mtime|route):'
 ```
 
 | Field | Use |
@@ -113,15 +158,18 @@ Sources:
 - **Quote verbatim** from the `.md`, in the original language, short enough to verify;
   translate after the quote when the answer's language differs.
 - Mark text found in an image (step 3) and documents that are not `ok` (step 4).
-- When sources disagree, cite both and compare `source_mtime`.
+- When sources disagree, cite both and compare `source_mtime`. Say so when the only source
+  is a draft, a template or in an archive directory.
+- For identical copies, cite one and mention that there are more.
+- If the mirror was incomplete in step 1, say so.
 - **Nothing found**: say which terms you searched, and that the mirror only contains what
   was converted. Excluded directories, hidden and temporary files are not mirrored, and
   `unsupported` or `failed` documents are searchable by name only
-  (`rg -l 'status: "(unsupported|failed)"' "$DST" --glob '*.md'`). Absence in the mirror
+  (`grep -rlE '^status: "(unsupported|failed)"' "$DST" --include='*.md'`). Absence in the mirror
   is not proof of absence in `SRC`.
 
 Done when every claim in the answer has a citation with `source_url` and a location (or
-"whole document"), and every caveat from steps 3 and 4 is stated.
+"whole document"), and every caveat from steps 1, 3 and 4 is stated.
 
 ## Reference
 
@@ -129,8 +177,8 @@ Done when every claim in the answer has a citation with `source_url` and a locat
   document: `source_path`, `source_url`, `md`, `filetype`, `status`, `pages`/`slides`/
   `sheets`, `assets`) and `asset` (per image). It holds metadata only, never text; use it
   to list documents by type or status:
-  `rg '"type":"doc"' "$DST/_index.jsonl" | rg '"status":"partial"'`.
+  `grep '"type":"doc"' "$DST/_index.jsonl" | grep '"status":"partial"'`.
 - Images live in `$DST/_assets/<two characters>/<id>.svg|png|jpg`. To find the documents
-  that use an image: `rg -l '<id>' "$DST" --glob '*.md'`.
+  that use an image: `grep -rl '<id>' "$DST" --include='*.md'`.
 - The format is defined by the output contract:
   <https://github.com/Mikael-Gustavsson/convert-on-save/blob/main/docs/kontrakt/utdata.md>.
